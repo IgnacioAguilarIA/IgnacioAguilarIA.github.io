@@ -12,7 +12,7 @@ def make_html():
     def inline(match):
         href = match.group(1)
         if href.startswith('./css/'):
-            p = ROOT / href[2:]
+            p = ROOT / href[2:].split('?', 1)[0]
             if p.exists(): return f'<style data-e18-source="{p.name}">\n{p.read_text(encoding="utf-8")}\n</style>'
         return ''
     html = re.sub(r'<link\b[^>]*href="([^"]+)"[^>]*>', inline, html, flags=re.I)
@@ -44,7 +44,7 @@ def main():
               document.getElementById('app')?.classList.remove('hidden');
               document.body.classList.toggle('light',theme==='light');
               document.getElementById('nutritionPanel')?.classList.add('open','v32-section-active');
-              window.sb={auth:{onAuthStateChange(cb){window.__e18AuthCallback=cb;}}};
+              window.__e18AuthCallbacks=[]; window.sb={auth:{onAuthStateChange(cb){window.__e18AuthCallbacks.push(cb);}}};
               window.__toolInvoked=0;
               const history=document.getElementById('nutritionHistoryBtn'); history?.addEventListener('click',()=>window.__toolInvoked++);
               const list=document.getElementById('mealList'); list.innerHTML='';
@@ -62,14 +62,20 @@ def main():
               document.getElementById('nutritionGoalBtn')?.setAttribute('type','button');
             }''', theme)
             page.add_script_tag(content="let currentUser={id:'e18-user-a'}; let nutritionMeals=[]; let nutritionLoadingDay=null; function cacheRead(name){return name==='nutritionMealsAll'?[]:null;}")
-            for script in ['68-nutrition-guided-layout-e13.js','70-nutrition-task-hub-e15.js','71-nutrition-meal-cards-e16.js','72-nutrition-microinteractions-e17.js','73-nutrition-view-preferences-e18.js']:
+            for script in ['68-nutrition-guided-layout-e13.js','70-nutrition-task-hub-e15.js','71-nutrition-meal-cards-e16.js','72-nutrition-microinteractions-e17.js','73-nutrition-view-preferences-e18.js','100-nutrition-dashboard-compact-e87-5.js']:
               page.add_script_tag(path=str(ROOT/'js'/script))
             page.wait_for_timeout(120)
-            # Initial automatic mode varies with viewport.
+            # The default keeps each meal's ingredient details folded at every viewport.
             details=page.locator('#mealList .e15-meal-details')
-            expected_open=width>700
+            expected_open=False
             state_auto=details.evaluate('(el)=>el.open')
-            if state_auto != expected_open: failures.append(f'{label}/{theme}: auto details expected {expected_open}, got {state_auto}')
+            if state_auto != expected_open: failures.append(f'{label}/{theme}: default meal details expected closed, got {state_auto}')
+            # The application fires these events after loading a day; desktop E18
+            # must not reopen the meal details in the default adaptable mode.
+            page.evaluate("document.dispatchEvent(new Event('agenda:nutrition-meals-loaded')); document.dispatchEvent(new Event('agenda:nutrition-day-changed'))")
+            page.wait_for_timeout(100)
+            after_day_reload=details.evaluate('(el)=>el.open')
+            if after_day_reload != expected_open: failures.append(f'{label}/{theme}: default meal details reopened after meals-loaded/day-changed')
             # The settings entry exists and is grouped by E15.
             prefs_btn=page.locator('#nutritionE18ViewPrefsBtn')
             if prefs_btn.count()!=1: failures.append(f'{label}/{theme}: preferences shortcut missing')
@@ -101,15 +107,23 @@ def main():
             hub.evaluate('(el)=>el.open=true')
             history=page.locator('#nutritionHistoryBtn')
             history.click(); page.wait_for_timeout(20)
+            # La activación de una herramienta puede plegar el hub. Reabrirlo
+            # explícitamente antes de comprobar el acceso directo, que vive dentro
+            # del área desplegable de herramientas.
+            hub.evaluate('(el)=>el.open=true')
             shortcut=page.locator('#nutritionE18LastToolShortcut')
             if shortcut.count()!=1 or shortcut.evaluate('(el)=>el.closest(".e18-last-tool-spotlight").hidden'): failures.append(f'{label}/{theme}: last-tool shortcut not shown after an opted-in tool click')
             if width in (390,1366): page.locator('#nutritionPanel').screenshot(path=str(shots/f'{label}-{theme}-last-tool-shortcut.png'))
+            # Capturar el panel puede generar desplazamiento y plegar el hub;
+            # reabrirlo después de la captura antes de probar el acceso directo.
+            hub.evaluate('(el)=>el.open=true')
+            shortcut.scroll_into_view_if_needed()
             shortcut.click(); page.wait_for_timeout(10)
             tools=page.evaluate('window.__toolInvoked')
             if tools<2: failures.append(f'{label}/{theme}: last-tool shortcut did not invoke original button handler ({tools})')
             # Account switch should load that account's defaults, not leak the previous account's options.
-            page.evaluate("currentUser={id:'e18-user-b'}; window.__e18AuthCallback?.('SIGNED_IN',{user:{id:'e18-user-b'}})")
-            page.wait_for_timeout(60)
+            page.evaluate("currentUser={id:'e18-user-b'}; window.__e18AuthCallbacks?.forEach(cb=>cb('SIGNED_IN',{user:{id:'e18-user-b'}}))")
+            page.wait_for_timeout(140)
             after_switch=page.locator('#mealList .e15-meal-details').first.evaluate('(el)=>el.open')
             shortcut_hidden=page.locator('.e18-last-tool-spotlight').evaluate('(el)=>el.hidden')
             if after_switch != expected_open: failures.append(f'{label}/{theme}: display preference leaked across account switch')

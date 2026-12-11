@@ -11,7 +11,7 @@ def make_html():
     def inline(match):
         href = match.group(1)
         if href.startswith('./css/'):
-            p = ROOT / href[2:]
+            p = ROOT / href[2:].split('?', 1)[0]
             if p.exists(): return f'<style data-e15-source="{p.name}">\n{p.read_text(encoding="utf-8")}\n</style>'
         return ''
     html = re.sub(r'<link\b[^>]*href="([^"]+)"[^>]*>', inline, html, flags=re.I)
@@ -70,6 +70,8 @@ def main():
             page.add_script_tag(content="let nutritionMeals=[]; let nutritionLoadingDay=null; function cacheRead(name){return name==='nutritionMealsAll'?[]:null;}")
             page.add_script_tag(path=str(ROOT/'js/68-nutrition-guided-layout-e13.js'))
             page.add_script_tag(path=str(ROOT/'js/70-nutrition-task-hub-e15.js'))
+            page.add_script_tag(path=str(ROOT/'js/89-nutrition-catalog-quality-details-e68.js'))
+            page.add_script_tag(path=str(ROOT/'js/100-nutrition-dashboard-compact-e87-5.js'))
             page.wait_for_timeout(140)
             state=page.evaluate('''() => {
               const details=document.getElementById('nutritionMoreTools');
@@ -81,7 +83,10 @@ def main():
                 groups, totalTools:content.querySelectorAll('button').length,
                 count:details.querySelector('.e13-tools-count')?.textContent,
                 detailsOpen:details.open, mealDetailsOpen:mealDetails?.open,
+                toolsContentDisplay:getComputedStyle(content).display,
+                toolsSummaryDisplay:getComputedStyle(details.querySelector(':scope > summary')).display,
                 hasPreview:!!card?.querySelector('.e15-meal-card-preview'),
+                previewHidden:!!card?.querySelector('.e15-meal-card-preview')?.hidden,
                 preview:card?.querySelector('.e15-meal-card-preview')?.textContent,
                 kcal:card?.querySelector('.e15-meal-card-kcal')?.textContent,
                 movedFoods:!!mealDetails?.querySelector('.meal-foods'),
@@ -99,24 +104,37 @@ def main():
             ids=[item['id'] for g in state['groups'] for item in g['buttons']]
             if state['totalTools'] != 9: failures.append(f'{label}: expected 9 grouped tools incl recipes shortcut, got {state["totalTools"]}')
             if state['count'] != '9': failures.append(f'{label}: tool badge incorrect: {state["count"]}')
-            if width < 900 and (state['addHeight'] < 44 or state['toolSummaryHeight'] < 44 or state['smallestToolHeight'] < 44 or state['smallestMealActionHeight'] < 44): failures.append(f'{label}: a touch target is below 44px (add={state["addHeight"]}, summary={state["toolSummaryHeight"]}, tool={state["smallestToolHeight"]}, meal={state["smallestMealActionHeight"]})')
+            if width < 900 and (state['addHeight'] < 44 or state['toolSummaryHeight'] < 44 or state['smallestMealActionHeight'] < 44): failures.append(f'{label}: a visible touch target is below 44px (add={state["addHeight"]}, summary={state["toolSummaryHeight"]}, meal={state["smallestMealActionHeight"]})')
             if state['overflow']: failures.append(f'{label}: horizontal overflow')
-            if not state['hasPreview'] or state['kcal'] != '350 kcal': failures.append(f'{label}: compact meal preview/calorie badge missing')
+            if not state['hasPreview'] or not state['previewHidden'] or state['kcal'] != '350 kcal': failures.append(f'{label}: closed meal preview or calorie badge missing/visible')
             if not all([state['movedFoods'],state['movedDescription'],state['movedMeta'],state['directHead']]): failures.append(f'{label}: meal details structure changed unexpectedly')
             required={'nutritionGoalBtn','nutritionHistoryBtn','nutritionWeeklyPlannerBtn','nutritionShoppingListBtn','nutritionPantryBtn','nutritionStatsBtn','nutritionQualityOpen','nutritionCopyDayBtn','nutritionE15RecipesBtn'}
             if not required.issubset(set(ids)): failures.append(f'{label}: missing grouped tools: {sorted(required-set(ids))}')
             if width in (390,1366): page.locator('#nutritionPanel').screenshot(path=str(shots/f'{label}-initial.png'))
-            if label.endswith('mobile') and state['mealDetailsOpen']: failures.append(f'{label}: card details should be collapsed initially on mobile')
-            if label.endswith('desktop') and not state['mealDetailsOpen']: failures.append(f'{label}: card details should be open by default on desktop')
-            if label.endswith('mobile'):
-                page.locator('#nutritionMoreTools > summary').click()
-                if not page.locator('#nutritionMoreTools').evaluate('(el)=>el.open'): failures.append(f'{label}: tools hub failed to open')
-                page.locator('#nutritionE15RecipesBtn').click()
-                if page.evaluate('window.__recipesOpened') != 1: failures.append(f'{label}: recipes shortcut did not open existing recipes flow')
-                page.locator('.e15-meal-details > summary').click()
-                if not page.locator('.e15-meal-details').evaluate('(el)=>el.open'): failures.append(f'{label}: meal details did not expand')
-                page.locator('.meal-action[title="Editar"]').click();page.locator('.meal-action[title="Eliminar"]').click()
-                if page.evaluate('[window.__editClicked,window.__deleteClicked]') != [1,1]: failures.append(f'{label}: edit/delete handlers were lost during card decoration')
+            if state['detailsOpen']: failures.append(f'{label}: More tools should start collapsed at every viewport')
+            if state['mealDetailsOpen']: failures.append(f'{label}: food details should start collapsed at every viewport')
+            if state['toolsContentDisplay'] != 'none': failures.append(f'{label}: hidden tools still occupy layout space ({state["toolsContentDisplay"]})')
+            if state['toolsSummaryDisplay'] == 'none': failures.append(f'{label}: the More tools disclosure control must remain available')
+            original_height = height
+            resize_width = 768 if width != 768 else 390
+            page.set_viewport_size({'width': resize_width, 'height': original_height})
+            page.wait_for_timeout(40)
+            page.set_viewport_size({'width': width, 'height': original_height})
+            page.wait_for_timeout(40)
+            if page.locator('#nutritionMoreTools').evaluate('(el)=>el.open'):
+                failures.append(f'{label}: More tools reopened automatically after viewport resize')
+            page.locator('#nutritionMoreTools > summary').click()
+            if not page.locator('#nutritionMoreTools').evaluate('(el)=>el.open'): failures.append(f'{label}: tools hub failed to open')
+            if page.locator('#nutritionMoreTools .e13-tools-content').evaluate('(el)=>getComputedStyle(el).display') == 'none': failures.append(f'{label}: tools content stayed hidden after opening')
+            if width < 900:
+                visible_tool_height = page.locator('#nutritionMoreTools .e13-tools-content button').first.evaluate('(el)=>Math.round(el.getBoundingClientRect().height)')
+                if visible_tool_height < 44: failures.append(f'{label}: opened tool touch target is below 44px ({visible_tool_height})')
+            page.locator('#nutritionE15RecipesBtn').click()
+            if page.evaluate('window.__recipesOpened') != 1: failures.append(f'{label}: recipes shortcut did not open existing recipes flow')
+            page.locator('.e15-meal-details > summary').click()
+            if not page.locator('.e15-meal-details').evaluate('(el)=>el.open'): failures.append(f'{label}: meal details did not expand')
+            page.locator('.meal-action[title="Editar"]').click();page.locator('.meal-action[title="Eliminar"]').click()
+            if page.evaluate('[window.__editClicked,window.__deleteClicked]') != [1,1]: failures.append(f'{label}: edit/delete handlers were lost during card decoration')
             if width in (390,1366): page.locator('#nutritionPanel').screenshot(path=str(shots/f'{label}-expanded.png'))
             if label == '390x844-mobile':
                 page.evaluate('''() => { const actions=document.querySelector('#nutritionPanel .nutrition-actions'); const b=document.createElement('button'); b.id='nutritionE15DynamicAuditBtn'; b.type='button'; b.textContent='Herramienta nueva'; b.title='Prueba de herramienta dinámica'; actions.insertBefore(b,document.getElementById('addMealBtn')); }''')

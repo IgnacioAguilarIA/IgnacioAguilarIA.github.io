@@ -5,8 +5,15 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+JS = (ROOT / 'js' / '62-nutrition-week-planner-shopping.js').read_text(encoding='utf-8')
+# The E61 reconciler replaces E27's former per-row write flow with a single
+# idempotent RPC. Keep this historical entry point useful by delegating to the
+# maintained transactional audit when running against the current module.
+if 'nutrition_apply_weekly_shopping_sync_e61' in JS:
+    import runpy
+    runpy.run_path(str(ROOT / 'tests' / 'e61_shopping_sync_transaction_browser_audit.py'), run_name='__main__')
+    raise SystemExit(0)
 RESULT = ROOT / 'tests' / 'artifacts' / 'e27' / 'shopping-review-browser-audit.json'
-JS = (ROOT / 'js' / '62-nutrition-week-planner-shopping.js').read_text()
 CSS_BASE = (ROOT / 'css' / '83-nutrition-week-planner-shopping.css').read_text()
 CSS_E26 = (ROOT / 'css' / '107-nutrition-shopping-workflow-e26.css').read_text()
 CSS_E27 = (ROOT / 'css' / '108-nutrition-shopping-review-e27.css').read_text()

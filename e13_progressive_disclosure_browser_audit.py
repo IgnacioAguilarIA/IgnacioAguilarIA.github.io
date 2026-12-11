@@ -11,7 +11,7 @@ def make_html():
     def inline(match):
         href = match.group(1)
         if href.startswith('./css/'):
-            p = ROOT / href[2:]
+            p = ROOT / href[2:].split('?', 1)[0]
             if p.exists(): return f'<style data-e13-source="{p.name}">\n{p.read_text(encoding="utf-8")}\n</style>'
         return ''
     html = re.sub(r'<link\b[^>]*href="([^"]+)"[^>]*>', inline, html, flags=re.I)
@@ -44,6 +44,7 @@ def main():
         }''')
         page.add_script_tag(content="let nutritionMeals = []; let nutritionLoadingDay = null; window.__e13CachedMeals=[]; function cacheRead(name){return name==='nutritionMealsAll'?window.__e13CachedMeals:null;}")
         page.add_script_tag(path=str(ROOT/'js/68-nutrition-guided-layout-e13.js'))
+        page.add_script_tag(path=str(ROOT/'js/100-nutrition-dashboard-compact-e87-5.js'))
         page.wait_for_timeout(80)
         mobile=width<=700
         states=page.evaluate('''(mobile) => {
@@ -64,7 +65,10 @@ def main():
           if states['addHeight']<44 or states['toolSummaryHeight']<44: failures.append(f'{label}: touch target below 44px')
           if states['docOverflow']: failures.append(f'{label}: horizontal document overflow')
         else:
-          if not all(states['details'][k] for k in ['nutritionDetailsDisclosure','nutritionGoalsDisclosure','nutritionMoreTools']): failures.append(f'{label}: desktop should preserve expanded detail')
+          if not states['details']['nutritionDetailsDisclosure'] or not states['details']['nutritionGoalsDisclosure']:
+            failures.append(f'{label}: desktop day summary and goals should preserve their existing expanded presentation')
+          if states['details']['nutritionMoreTools']:
+            failures.append(f'{label}: More tools should start collapsed on desktop')
           if not states['desktopSummaryHidden']: failures.append(f'{label}: desktop summary toggle should not alter full layout')
         if states['toolCount']!='5': failures.append(f'{label}: dynamic tool count incorrect ({states["toolCount"]})')
         if states['buttonsInTools']!=['nutritionGoalBtn','nutritionHistoryBtn','nutritionWeeklyPlannerBtn','nutritionPantryBtn','nutritionQualityReportBtn']: failures.append(f'{label}: actions not grouped in stable order')

@@ -40,7 +40,9 @@ def build_fixture() -> str:
     def inline_styles(match: re.Match[str]) -> str:
         href = match.group(1)
         if href.startswith('./css/'):
-            css_path = ROOT / href[2:]
+            # Las hojas E73+ llevan query strings de versionado; no forman parte
+            # del nombre real del archivo local que debe inyectarse en el fixture.
+            css_path = ROOT / href.split('?', 1)[0][2:]
             if css_path.is_file():
                 return f'<style data-source="{css_path.name}">\n{css_path.read_text(encoding="utf-8")}\n</style>'
         return ''

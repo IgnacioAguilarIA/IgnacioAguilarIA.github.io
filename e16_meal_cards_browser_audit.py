@@ -63,6 +63,7 @@ def main():
             page.add_script_tag(path=str(ROOT/'js/68-nutrition-guided-layout-e13.js'))
             page.add_script_tag(path=str(ROOT/'js/70-nutrition-task-hub-e15.js'))
             page.add_script_tag(path=str(ROOT/'js/71-nutrition-meal-cards-e16.js'))
+            page.add_script_tag(path=str(ROOT/'js/100-nutrition-dashboard-compact-e87-5.js'))
             page.wait_for_timeout(45)
             state=page.evaluate('''() => {
               const card=document.querySelector('#mealList .meal-card');
