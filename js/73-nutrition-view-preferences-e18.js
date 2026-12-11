@@ -53,19 +53,27 @@
     if (prefs.detailMode === 'detailed') return true;
     return !isMobile();
   }
-  function applyCardPreference(card) {
-    if (applying || !(card instanceof Element)) return;
+  function applyCardPreference(card, options = {}) {
+    if (!(card instanceof Element)) return;
+    const force = options?.force === true;
     const open = detailOpenForMode();
-    card.querySelectorAll('.e15-meal-details').forEach(details => { details.open = open; });
+    card.querySelectorAll('.e15-meal-details').forEach(details => {
+      // Una decisión manual por tarjeta debe sobrevivir a actualizaciones de consumo,
+      // cambios de texto, mutaciones internas y eventos de recarga de la misma lista.
+      if (!force && details.dataset.e15UserToggled === '1') return;
+      if (force) delete details.dataset.e15UserToggled;
+      details.open = open;
+    });
   }
-  function applyDisclosurePreferences() {
+  function applyDisclosurePreferences(options = {}) {
     if (applying) return;
     applying = true;
+    const force = options?.force === true;
     const open = detailOpenForMode();
     const daily = $('nutritionDetailsDisclosure');
     if (daily) daily.open = open;
     document.querySelectorAll('#nutritionPanel #mealList .meal-card').forEach(card => {
-      card.querySelectorAll('.e15-meal-details').forEach(details => { details.open = open; });
+      applyCardPreference(card, { force });
     });
     applying = false;
   }
@@ -73,11 +81,19 @@
   function applyNewCards(records) {
     const cards = new Set();
     records.forEach(record => record.addedNodes.forEach(node => {
-      if (!(node instanceof HTMLElement)) return;
+      if (!(node instanceof Element)) return;
+      // Solo reaccionar a tarjetas realmente insertadas o al <details> recién creado.
+      // No reinterpretar cualquier cambio dentro de una tarjeta como una tarjeta nueva.
       if (node.matches('.meal-card')) cards.add(node);
       node.querySelectorAll?.('.meal-card').forEach(card => cards.add(card));
-      const parent = node.closest?.('.meal-card');
-      if (parent) cards.add(parent);
+      if (node.matches('.e15-meal-details')) {
+        const parent = node.closest('.meal-card');
+        if (parent) cards.add(parent);
+      }
+      node.querySelectorAll?.('.e15-meal-details').forEach(details => {
+        const parent = details.closest('.meal-card');
+        if (parent) cards.add(parent);
+      });
     }));
     if (!cards.size) return;
     window.requestAnimationFrame(() => cards.forEach(applyCardPreference));
@@ -169,7 +185,7 @@
         return;
       }
       activeOwner = owner; prefs = next;
-      applyDisclosurePreferences(); syncLastToolShortcut();
+      applyDisclosurePreferences({ force: true }); syncLastToolShortcut();
       status.textContent = 'Preferencias guardadas en este dispositivo.';
       save.textContent = 'Guardado ✓';
       window.setTimeout(closeDialog, 700);
@@ -254,7 +270,7 @@
     const owner = ownerKey();
     if (owner === activeOwner) return;
     activeOwner = owner; prefs = readPrefs(owner);
-    applyDisclosurePreferences(); syncLastToolShortcut();
+    applyDisclosurePreferences({ force: true }); syncLastToolShortcut();
   }
 
   function init() {
@@ -287,7 +303,7 @@
     }
     document.addEventListener('agenda:nutrition-preferences-restored', () => window.setTimeout(syncAccount, 0));
     window.addEventListener('storage', event => {
-      if (event.key === storageKey(activeOwner)) { prefs = readPrefs(activeOwner); applyDisclosurePreferences(); syncLastToolShortcut(); }
+      if (event.key === storageKey(activeOwner)) { prefs = readPrefs(activeOwner); applyDisclosurePreferences({ force: true }); syncLastToolShortcut(); }
     });
     // El botón se añade de forma dinámica al hub; se sincroniza tras los observadores E13/E15.
     window.setTimeout(syncLastToolShortcut, 50);

@@ -453,11 +453,14 @@
           const prepLabels={raw:'Crudo',cooked:'Cocido',prepared:'Preparado'};
           const prep=prepLabels[String(food.preparationState||food.preparation_state||'').toLowerCase()];
           const prepBadge=prep?`<span class="nutrition-food-autocomplete-variant">${prep}</span>`:'';
+          const trust=window.AgendaNutritionFoodQualityE54?.qualityBadge?.(food)||null;
+          const trustBadge=trust&&!(incomplete&&trust.key==='incomplete')?`<span class="nutrition-food-e54-quality-chip is-${escapeHtml(trust.key)}" title="${escapeHtml(trust.detail)}">${escapeHtml(trust.label)}</span>`:'';
           return `
             <button type="button" class="nutrition-food-autocomplete-item" data-index="${idx}" data-source="${source}">
               <span class="nutrition-food-autocomplete-main">
                 <span class="nutrition-food-autocomplete-title">${escapeHtml(food.name)}</span>
                 ${brand}${prepBadge}
+                ${trustBadge}
                 ${macros}
               </span>
               <span class="nutrition-food-autocomplete-pill">${escapeHtml(food.source)}</span>

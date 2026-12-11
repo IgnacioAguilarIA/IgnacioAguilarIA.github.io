@@ -20,6 +20,35 @@
   }
   function text(v){return String(v??'').trim()}
   function esc(v){const d=document.createElement('div');d.textContent=v??'';return d.innerHTML}
+  function normalizeQualityToken(value){return String(value??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim()}
+  const MACRO_MISSING_ALIASES={
+    calories:['caloria','calorias','calorie','calories','energia','energy','kcal','energy kcal 100g','calories per 100g'],
+    protein:['proteina','proteinas','protein','proteins','protein per 100g'],
+    carbs:['carbohidrato','carbohidratos','carbohydrate','carbohydrates','carbs','carbs per 100g'],
+    fat:['grasa','grasas','fat','fats','fat per 100g'],
+    fiber:['fibra','fiber','fibre']
+  };
+  function metricIsMissing(food,key){
+    const missing=Array.isArray(food?.nutritionMissing)?food.nutritionMissing.map(normalizeQualityToken):[];
+    if(!missing.length)return String(food?.nutritionQualityStatus||food?.nutrition_quality_status||'').toLowerCase()==='incomplete';
+    if(missing.some(value=>/datos nutricionales por revisar|nutricion incompleta|nutrientes? sin verificar|nutrition data incomplete/.test(value)))return true;
+    const aliases=MACRO_MISSING_ALIASES[key]||[];
+    return missing.some(value=>aliases.some(alias=>value===alias||value.startsWith(alias+' ')||value.includes(' '+alias+' ')||value.endsWith(' '+alias)));
+  }
+  function qualityPresentation(food){
+    const status=String(food?.nutritionQualityStatus||food?.nutrition_quality_status||'legacy_unverified').toLowerCase();
+    const missing=Array.isArray(food?.nutritionMissing)?food.nutritionMissing:[];
+    const normalizedMissing=missing.map(normalizeQualityToken);
+    const onlyFiberMissing=normalizedMissing.length>0&&normalizedMissing.every(value=>['fibra','fiber','fibre'].includes(value));
+    if(onlyFiberMissing)return {key:'optional',label:'Fibra no informada',detail:'Los nutrientes principales están disponibles; la fibra es opcional y todavía no fue informada.'};
+    if(status==='incomplete'||missing.length)return {key:'incomplete',label:'Datos incompletos',detail:missing.length?`Faltan: ${missing.join(', ')}`:'Hay nutrientes por revisar.'};
+    if(status==='user_verified')return {key:'verified',label:'Verificado por vos',detail:'Revisado por vos contra la etiqueta.'};
+    if(status==='source_complete')return {key:'source',label:'Datos presentes · sin verificar',detail:'La fuente informa nutrientes, pero todavía no están revisados contra el envase.'};
+    if(status==='manual_unverified')return {key:'manual',label:'Carga manual · sin revisar',detail:'Los valores fueron ingresados manualmente y todavía no se verificaron.'};
+    return {key:'legacy',label:'Origen sin verificar',detail:'No consta una verificación del origen o de los nutrientes.'};
+  }
+  function displayMetric(food,key){return metricIsMissing(food,key)?'—':String(food?.[key]??0)}
+  function hasMissingCoreNutrition(food){return ['calories','protein','carbs','fat'].some(key=>metricIsMissing(food,key))}
 
   function normalize(item){
     if(!item||typeof item!=='object')return null;
@@ -47,6 +76,17 @@
     const defaultQuantity=Number.isFinite(explicitDefault)&&explicitDefault>0?explicitDefault:(unit===baseUnit&&Number.isFinite(serving)&&serving>0?serving:(unit==='unit'||unit==='portion'?1:100));
     const prepRaw=String(item.preparationState??item.preparation_state??'unspecified').toLowerCase();
     const prep=window.AgendaNutritionData?.normalizePreparationState?window.AgendaNutritionData.normalizePreparationState(prepRaw,item.name||item.product_name||item.product_name_es):(['raw','cooked','prepared','unspecified'].includes(prepRaw)?prepRaw:'unspecified');
+    const missingSource=[
+      ...(Array.isArray(item.nutritionMissing)?item.nutritionMissing:[]),
+      ...(Array.isArray(item.nutrition_missing_fields)?item.nutrition_missing_fields:[]),
+      ...(Array.isArray(item.nutritionMissingMetrics)?item.nutritionMissingMetrics:[]),
+      ...(Array.isArray(item.nutrition_missing_metrics)?item.nutrition_missing_metrics:[])
+    ];
+    const declaredMissing=[...new Set(missingSource.map(String).map(value=>value.trim()).filter(Boolean))].slice(0,8);
+    const rawQualityStatus=String(item.nutritionQualityStatus||item.nutrition_quality_status||'').trim().toLowerCase();
+    const qualityStatus=rawQualityStatus||(declaredMissing.length?'incomplete':'legacy_unverified');
+    const nutritionMissing=declaredMissing;
+    if(qualityStatus==='incomplete'&&!nutritionMissing.length)nutritionMissing.push('datos nutricionales por revisar');
     return {
       id:String(item.id||item.code||item.gtin||item.barcode||item._id||''),
       name:String(item.name||item.product_name||item.product_name_es||item.title||'Alimento'),
@@ -63,7 +103,7 @@
       protein:safeNumber(n.protein??n.proteins??n.proteins_g??n['proteins_100g']),
       carbs:safeNumber(n.carbs??n.carbohydrates??n.carbs_g??n['carbohydrates_100g']),
       fat:safeNumber(n.fat??n.fat_g??n['fat_100g']),
-      nutritionMissing:Array.isArray(item.nutritionMissing)?item.nutritionMissing.map(String).filter(Boolean).slice(0,4):[],
+      nutritionMissing:Array.isArray(item.nutritionMissing)?nutritionMissing:declaredMissing,
       quantity:String(item.quantity||''),servingSize:String(item.servingSize||item.serving_size||''),
       servingQuantity:Number.isFinite(serving)&&serving>0?serving:null,
       ingredients:String(item.ingredients||item.ingredients_text||''),categories:String(item.categories||''),
@@ -71,7 +111,7 @@
       source:String(item.source||'Catálogo externo'),
       sourceLabel:String(item.sourceLabel||item.data_source_label||item.source||'Origen no registrado'),
       sourceUrl:String(item.sourceUrl||item.source_url||''),
-      nutritionQualityStatus:String(item.nutritionQualityStatus||item.nutrition_quality_status||(Array.isArray(item.nutritionMissing)&&item.nutritionMissing.length?'incomplete':'legacy_unverified')),
+      nutritionQualityStatus:qualityStatus,
       nutritionVerifiedAt:item.nutritionVerifiedAt||item.nutrition_verified_at||null,
       nutriScore:String(item.nutriScore||item.nutrition_grades||item.nutriscore_grade||'')
     };
@@ -122,16 +162,23 @@
       const servingUnit=({g:'g',ml:'ml',unit:'unidades',portion:'porciones'})[food.unit]||'g';
       const serving=food.servingQuantity?`<span>Porción: <b>${esc(food.servingQuantity)} ${servingUnit}</b></span>`:'';
       const packageQty=food.quantity?`<span>Envase: <b>${esc(food.quantity)}</b></span>`:'';
+      const quality=qualityPresentation(food);
+      const missingNames=food.nutritionMissing.length?food.nutritionMissing.join(', '):'Nutrientes por revisar';
+      b.dataset.nutritionQuality=quality.key;
+      b.setAttribute('aria-label',`${food.name}. ${quality.label}. Valores por 100 gramos.`);
       b.innerHTML=`
         <span class="nutrition-food-result-main">
           <span class="nutrition-food-result-title">${esc(food.name)}</span>
           ${brand}
+          <span class="nutrition-food-result-quality e68-food-quality is-${esc(quality.key)}" title="${esc(quality.detail)}">${esc(quality.label)}</span>
+          <small class="nutrition-food-result-per100">Valores nutricionales por 100 g</small>
           <span class="nutrition-food-result-macros">
-            <span><b>${esc(food.calories)}</b> kcal</span>
-            <span><b>${esc(food.protein)} g</b> P</span>
-            <span><b>${esc(food.carbs)} g</b> C</span>
-            <span><b>${esc(food.fat)} g</b> G</span>
+            <span><b>${esc(displayMetric(food,'calories'))}</b> kcal</span>
+            <span><b>${esc(displayMetric(food,'protein'))}</b> g P</span>
+            <span><b>${esc(displayMetric(food,'carbs'))}</b> g C</span>
+            <span><b>${esc(displayMetric(food,'fat'))}</b> g G</span>
           </span>
+          ${food.nutritionMissing.length?`<small class="nutrition-food-result-missing">No informado: ${esc(missingNames)}</small>`:''}
           ${(serving||packageQty)?`<span class="nutrition-food-result-details">${serving}${packageQty}</span>`:''}
         </span>
         <span class="nutrition-food-result-tag">${esc(food.source)}</span>`;
@@ -182,24 +229,26 @@
     const ingredientHtml=ingredients.length?`<div class="nutrition-food-ingredients"><div class="nutrition-food-section-title">🧾 Ingredientes</div><ul>${ingredients.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></div>`:`<div class="nutrition-food-ingredients is-empty"><div class="nutrition-food-section-title">🧾 Ingredientes</div><p>Open Food Facts no informó una lista de ingredientes para este producto.</p></div>`;
     const meta=[selectedFood.categories?`<span>${esc(selectedFood.categories)}</span>`:'',selectedFood.labels?`<span>${esc(selectedFood.labels)}</span>`:'',selectedFood.nutriScore?`<span>Nutri-Score: ${esc(selectedFood.nutriScore.toUpperCase())}</span>`:''].filter(Boolean).join('');
     const missingNutrition=Array.isArray(selectedFood.nutritionMissing)?selectedFood.nutritionMissing:[];
-    const qualityLabels={source_complete:'Datos nutricionales presentes · pendientes de verificar contra el envase',user_verified:'Revisado por vos contra la etiqueta',manual_unverified:'Carga manual · sin verificación registrada',legacy_unverified:'Registro anterior · origen o verificación no confirmados',incomplete:'Faltan datos nutricionales'};
-    const qualityStatus=String(selectedFood.nutritionQualityStatus||'legacy_unverified');
+    const missingCoreNutrition=hasMissingCoreNutrition(selectedFood);
+    const qualityLabels={source_complete:'Datos nutricionales presentes · pendientes de verificar contra el envase',user_verified:'Revisado por vos contra la etiqueta',manual_unverified:'Carga manual · sin verificación registrada',legacy_unverified:'Registro anterior · origen o verificación no confirmados',incomplete:'Faltan datos nutricionales principales',fiber_optional:'Nutrientes principales disponibles · fibra no informada'};
+    const onlyFiberMissing=missingNutrition.length>0&&missingNutrition.every(value=>['fibra','fiber','fibre'].includes(normalizeQualityToken(value)));
+    const qualityStatus=onlyFiberMissing?'fiber_optional':(missingCoreNutrition?'incomplete':String(selectedFood.nutritionQualityStatus||'legacy_unverified'));
     const sourceLabel=String(selectedFood.sourceLabel||selectedFood.source||'Origen no registrado');
     const rawSourceUrl=String(selectedFood.sourceUrl||'');
     const safeSourceUrl=/^https?:\/\//i.test(rawSourceUrl)?rawSourceUrl:'';
     const provenanceHtml=`<div class="nutrition-food-provenance"><span><b>Procedencia</b>${esc(sourceLabel)}</span><span><b>Calidad del dato</b>${esc(qualityLabels[qualityStatus]||qualityLabels.legacy_unverified)}</span>${safeSourceUrl?`<a href="${esc(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">Consultar fuente original ↗</a>`:''}</div>`;
-    const nutritionWarning=missingNutrition.length?`<div class="nutrition-food-data-warning" role="note"><strong>Información nutricional incompleta</strong><span>Faltan: ${esc(missingNutrition.join(', '))}. No deben interpretarse esos campos como ceros confirmados; revisá el envase antes de usar los datos.</span></div>`:'';
+    const nutritionWarning=missingNutrition.length?`<div class="nutrition-food-data-warning" role="note"><strong>${missingCoreNutrition?'Información nutricional principal incompleta':'Hay un dato opcional sin informar'}</strong><span>Faltan: ${esc(missingNutrition.join(', '))}. No deben interpretarse esos campos como ceros confirmados. ${missingCoreNutrition?'Revisá el envase antes de usar este producto en los totales.':'Los macronutrientes principales sí se pueden utilizar; la fibra quedará sin informar.'}</span></div>`:'';
     box.innerHTML=`
       <div class="nutrition-food-selected-head"><div class="nutrition-food-selected-title"><span class="nutrition-food-check">✓</span><div><strong>${esc(selectedFood.name)}</strong><small>Fuente: ${esc(selectedFood.source||'Catálogo de alimentos')}</small></div></div></div>
       ${details?`<div class="nutrition-food-selected-meta">${details}</div>`:''}
       ${provenanceHtml}
       ${nutritionWarning}
-      <div class="nutrition-food-selected-nutrition"><div><b>${esc(selectedFood.calories)}</b><span>kcal / 100 g</span></div><div><b>${esc(selectedFood.protein)} g</b><span>proteínas</span></div><div><b>${esc(selectedFood.carbs)} g</b><span>carbohidratos</span></div><div><b>${esc(selectedFood.fat)} g</b><span>grasas</span></div></div>
+      <div class="nutrition-food-selected-nutrition"><div><b>${esc(displayMetric(selectedFood,'calories'))}</b><span>kcal / 100 g</span></div><div><b>${esc(displayMetric(selectedFood,'protein'))}${metricIsMissing(selectedFood,'protein')?'':' g'}</b><span>proteínas</span></div><div><b>${esc(displayMetric(selectedFood,'carbs'))}${metricIsMissing(selectedFood,'carbs')?'':' g'}</b><span>carbohidratos</span></div><div><b>${esc(displayMetric(selectedFood,'fat'))}${metricIsMissing(selectedFood,'fat')?'':' g'}</b><span>grasas</span></div></div>
       <div class="nutrition-food-preparation-chip">Estado: <strong>${esc(prepLabels[prep]||prepLabels.unspecified)}</strong><small>${esc(prepNote)}</small></div>
-      <div class="nutrition-food-selected-total"><span>Para ${esc(qty)} ${esc(unit)}${totals?.valid?` (≈ ${esc(totals.weightGrams)} g)`:''}</span><b>${totals?.valid?`${totals.calories} kcal · ${totals.protein} g P · ${totals.carbs} g C · ${totals.fat} g G`:'No se puede calcular con fiabilidad: falta una equivalencia en gramos.'}</b></div>
+      <div class="nutrition-food-selected-total"><span>Para ${esc(qty)} ${esc(unit)}${totals?.valid?` (≈ ${esc(totals.weightGrams)} g)`:''}</span><b>${missingCoreNutrition?`No disponible: faltan ${esc(missingNutrition.join(', '))}.`:(totals?.valid?`${totals.calories} kcal · ${totals.protein} g P · ${totals.carbs} g C · ${totals.fat} g G`:'No se puede calcular con fiabilidad: falta una equivalencia en gramos.')}</b></div>
       <details class="nutrition-food-more-details"><summary>Ver ingredientes y detalles del producto</summary><div class="nutrition-food-more-details-body">${ingredientHtml}${meta?`<div class="nutrition-food-selected-tags">${meta}</div>`:''}</div></details>`;
-    if(apply){apply.hidden=false;apply.disabled=!totals?.valid||qty<=0||missingNutrition.length>0;apply.title=missingNutrition.length?'Faltan nutrientes por verificar; no se puede registrar el producto como si esos valores fueran cero.':'';}
-    const incompleteNutrition=missingNutrition.length>0;
+    if(apply){apply.hidden=false;apply.disabled=!totals?.valid||qty<=0||missingCoreNutrition;apply.title=missingCoreNutrition?'Faltan nutrientes principales; no se puede registrar el producto como si esos valores fueran cero.':'';}
+    const incompleteNutrition=missingCoreNutrition;
     if(save){save.hidden=false;save.disabled=incompleteNutrition;save.textContent=incompleteNutrition?'Completar nutrientes antes de guardar':'☆ Guardar en mis alimentos';save.title=incompleteNutrition?'Open Food Facts no informa todos los nutrientes principales. Revisá la etiqueta y creá un alimento propio con datos completos.':'';}
     if(actions)actions.hidden=false;
   }
@@ -221,7 +270,7 @@
 
   async function saveSelectedToUser(){
     if(!selectedFood)return;
-    if(Array.isArray(selectedFood.nutritionMissing)&&selectedFood.nutritionMissing.length){setStatus(`No se guardó «${selectedFood.name}»: faltan datos de ${selectedFood.nutritionMissing.join(', ')}. Revisá el envase y cargá valores verificados en un alimento propio para evitar registrar desconocidos como cero.`);return}
+    if(hasMissingCoreNutrition(selectedFood)){setStatus(`No se guardó «${selectedFood.name}»: faltan nutrientes principales (${selectedFood.nutritionMissing.join(', ')}). Revisá el envase para evitar registrar desconocidos como cero.`);return}
     const provider=window.AgendaNutritionData;
     if(!provider?.saveUserFood){setStatus('La persistencia de alimentos todavía no está disponible.');return}
     const save=$('nutritionFoodSave');
@@ -240,7 +289,7 @@
 
   function applySelected(){
     if(!selectedFood)return;
-    if(Array.isArray(selectedFood.nutritionMissing)&&selectedFood.nutritionMissing.length){setStatus(`No se agregó «${selectedFood.name}»: faltan datos de ${selectedFood.nutritionMissing.join(', ')}. Revisá la etiqueta y cargá valores verificados en un alimento propio antes de usarlo en los totales.`);return}
+    if(hasMissingCoreNutrition(selectedFood)){setStatus(`No se agregó «${selectedFood.name}»: faltan nutrientes principales (${selectedFood.nutritionMissing.join(', ')}). Revisá la etiqueta antes de usarlo en los totales.`);return}
     const raw=String($('nutritionFoodQuantity')?.value??'').trim();
     const parsed=raw===''?(selectedFood.defaultQuantity||100):Number(raw);
     const qty=Number.isFinite(parsed)?Math.max(0,parsed):(selectedFood.defaultQuantity||100);
@@ -376,6 +425,8 @@
     window.AgendaFoodCatalog={
       normalize,
       calculate:calc,
+      metricIsMissing,
+      qualityPresentation,
       renderResults,
       select:selectFood,
       search:window.AgendaFoodCatalog?.search||null,

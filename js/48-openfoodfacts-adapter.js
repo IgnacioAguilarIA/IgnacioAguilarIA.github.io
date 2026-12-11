@@ -168,8 +168,26 @@
   }
 
   function productQuality(item){
-    const missing=Array.isArray(item?.nutritionMissing)?item.nutritionMissing.length:4;
-    return (item?.brand?3:0)+(item?.imageUrl||item?.image_front_url||item?.image_url?2:0)+(4-missing);
+    const missingList=Array.isArray(item?.nutritionMissing)?item.nutritionMissing:
+      (Array.isArray(item?.nutrition_missing_fields)?item.nutrition_missing_fields:null);
+    const status=String(item?.nutritionQualityStatus||item?.nutrition_quality_status||'').toLowerCase();
+    const normalize=value=>String(value??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+    const missing=(missingList||[]).map(normalize);
+    const generic=missing.some(value=>/datos nutricionales por revisar|nutricion incompleta|nutrientes? sin verificar|nutrition data incomplete/.test(value));
+    const aliases={
+      calories:['caloria','calorias','calorie','calories','energia','energy','kcal'],
+      protein:['proteina','proteinas','protein','proteins'],
+      carbs:['carbohidrato','carbohidratos','carbohydrate','carbohydrates','carbs'],
+      fat:['grasa','grasas','fat','fats']
+    };
+    const coreMissing=generic?4:Object.values(aliases).filter(keys=>missing.some(value=>keys.some(key=>value===key||value.startsWith(key+' ')||value.includes(' '+key+' ')||value.endsWith(' '+key)))).length;
+    // Solo otorgar cobertura cuando existe una lista fiable o un estado que la respalde.
+    // La fibra es opcional y no resta cobertura de los cuatro nutrientes principales.
+    const knownComplete=['source_complete','user_verified','manual_unverified'].includes(status);
+    const completeMacroCount=missingList
+      ? (status==='incomplete'&&missing.length===0?0:Math.max(0,4-coreMissing))
+      : (knownComplete?4:0);
+    return (item?.brand||item?.brands?3:0)+(item?.imageUrl||item?.image_front_url||item?.image_url?2:0)+completeMacroCount;
   }
 
   function dedupeProducts(products){
@@ -188,7 +206,7 @@
   }
 
   function rankResults(products,query){
-    return dedupeProducts(products).sort((a,b)=>resultScore(b,query)-resultScore(a,query));
+    return dedupeProducts(products).sort((a,b)=>(resultScore(b,query)-resultScore(a,query))||(productQuality(b)-productQuality(a)));
   }
 
   async function searchSmart(q,exact=true){

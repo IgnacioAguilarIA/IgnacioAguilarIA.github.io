@@ -8,6 +8,26 @@
   const esc=v=>{const d=document.createElement('div');d.textContent=v??'';return d.innerHTML};
   const fmt=v=>{const n=Math.round(num(v)*10)/10;return Number.isInteger(n)?String(n):n.toFixed(1)};
   const normalizeSearchText=value=>txt(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es-AR');
+  const FOOD_MISSING_ALIASES={calories:['caloria','calorias','energia','energy','kcal'],protein:['proteina','proteinas','protein','proteins'],carbs:['carbohidrato','carbohidratos','carbohydrate','carbohydrates','carbs'],fat:['grasa','grasas','fat','fats'],fiber:['fibra','fiber','fibre']};
+  function foodMetricMissing(food,key){
+    const normalize=value=>txt(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+    const missing=(Array.isArray(food?.nutritionMissing)?food.nutritionMissing:Array.isArray(food?.nutrition_missing_fields)?food.nutrition_missing_fields:[]).map(normalize);
+    if(!missing.length)return String(food?.nutritionQualityStatus||food?.nutrition_quality_status||'').toLowerCase()==='incomplete';
+    if(missing.some(value=>/datos nutricionales por revisar|nutricion incompleta|nutrientes? sin verificar|nutrition data incomplete/.test(value)))return true;
+    return missing.some(value=>(FOOD_MISSING_ALIASES[key]||[]).some(alias=>value===alias||value.startsWith(alias+' ')||value.includes(' '+alias+' ')||value.endsWith(' '+alias)));
+  }
+  function foodQualityInfo(food){
+    const status=String(food?.nutritionQualityStatus||food?.nutrition_quality_status||'legacy_unverified').toLowerCase();
+    const missing=Array.isArray(food?.nutritionMissing)?food.nutritionMissing:Array.isArray(food?.nutrition_missing_fields)?food.nutrition_missing_fields:[];
+    const normalizedMissing=missing.map(value=>txt(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim());
+    const onlyFiberMissing=normalizedMissing.length>0&&normalizedMissing.every(value=>['fibra','fiber','fibre'].includes(value));
+    if(onlyFiberMissing)return {key:'optional',label:'Fibra no informada',detail:'Los nutrientes principales están disponibles; la fibra es opcional y todavía no fue informada.'};
+    if(status==='incomplete'||missing.length)return {key:'incomplete',label:'Datos incompletos',detail:missing.length?`Faltan: ${missing.join(', ')}`:'Hay nutrientes por revisar.'};
+    if(status==='user_verified')return {key:'verified',label:'Verificado por vos',detail:'Revisado contra la etiqueta.'};
+    if(status==='source_complete')return {key:'source',label:'Datos presentes · sin revisar',detail:'La fuente informa valores, pero todavía no se verificaron contra el envase.'};
+    if(status==='manual_unverified')return {key:'manual',label:'Carga manual · sin revisar',detail:'Los valores fueron ingresados manualmente y no consta una verificación.'};
+    return {key:'legacy',label:'Origen sin verificar',detail:'No consta una verificación del origen o de los nutrientes.'};
+  }
   const categoryKey=value=>{
     const key=normalizeSearchText(value).replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
     const aliases={breakfast:'breakfast',desayuno:'breakfast',media_manana:'media_manana',mid_morning:'media_manana',media_morning:'media_manana',pre:'pre',pre_entrenamiento:'pre',pre_workout:'pre',post:'post',post_entrenamiento:'post',post_workout:'post',lunch:'lunch',almuerzo:'lunch',snack:'snack',merienda:'snack',dinner:'dinner',cena:'dinner',colacion:'colacion',colacion_nocturna:'colacion',sleep:'sleep',before_sleep:'sleep',antes_de_dormir:'sleep'};
@@ -112,30 +132,36 @@
         <div class="field"><label for="nutritionCustomFoodName">Nombre *</label><input class="input" id="nutritionCustomFoodName" required maxlength="120" autocomplete="off" placeholder="Ej.: Panqueque casero"></div>
         <div class="field"><label for="nutritionCustomFoodBrand">Marca o descripción breve</label><input class="input" id="nutritionCustomFoodBrand" maxlength="100" placeholder="Opcional"></div>
         <div class="nutrition-advanced-grid">
-          <div class="field"><label for="nutritionCustomFoodCalories">Calorías / 100 g *</label><input class="input" id="nutritionCustomFoodCalories" type="number" min="0" max="1000" step="0.1" required value="0"></div>
-          <div class="field"><label for="nutritionCustomFoodProtein">Proteínas (g) *</label><input class="input" id="nutritionCustomFoodProtein" type="number" min="0" max="100" step="0.1" required value="0"></div>
-          <div class="field"><label for="nutritionCustomFoodCarbs">Carbohidratos (g) *</label><input class="input" id="nutritionCustomFoodCarbs" type="number" min="0" max="100" step="0.1" required value="0"></div>
-          <div class="field"><label for="nutritionCustomFoodFat">Grasas (g) *</label><input class="input" id="nutritionCustomFoodFat" type="number" min="0" max="100" step="0.1" required value="0"></div>
-          <div class="field"><label for="nutritionCustomFoodFiber">Fibra (g)</label><input class="input" id="nutritionCustomFoodFiber" type="number" min="0" max="100" step="0.1" value="0"></div>
+          <div class="field"><label for="nutritionCustomFoodCalories">Calorías / 100 g *</label><input class="input" id="nutritionCustomFoodCalories" data-e68-macro="calories" type="number" min="0" max="1000" step="0.1" inputmode="decimal" required placeholder="Ej.: 165"></div>
+          <div class="field"><label for="nutritionCustomFoodProtein">Proteínas (g) *</label><input class="input" id="nutritionCustomFoodProtein" data-e68-macro="protein" type="number" min="0" max="100" step="0.1" inputmode="decimal" required placeholder="Ej.: 8.5"></div>
+          <div class="field"><label for="nutritionCustomFoodCarbs">Carbohidratos (g) *</label><input class="input" id="nutritionCustomFoodCarbs" data-e68-macro="carbs" type="number" min="0" max="100" step="0.1" inputmode="decimal" required placeholder="Ej.: 24"></div>
+          <div class="field"><label for="nutritionCustomFoodFat">Grasas (g) *</label><input class="input" id="nutritionCustomFoodFat" data-e68-macro="fat" type="number" min="0" max="100" step="0.1" inputmode="decimal" required placeholder="Ej.: 3.2"></div>
+          <div class="field"><label for="nutritionCustomFoodFiber">Fibra (g, opcional)</label><input class="input" id="nutritionCustomFoodFiber" data-e68-fiber type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="Opcional"></div>
           <div class="field"><label for="nutritionCustomFoodServing">Porción habitual (g)</label><input class="input" id="nutritionCustomFoodServing" type="number" min="0.1" max="10000" step="0.1" value="100"></div>
           <div class="field"><label for="nutritionCustomFoodPrep">Estado del alimento</label><select class="input" id="nutritionCustomFoodPrep"><option value="unspecified">No especificado</option><option value="raw">Crudo</option><option value="cooked">Cocido</option><option value="prepared">Preparado</option></select></div>
-          <div class="field"><label for="nutritionCustomFoodDensity">Densidad (g/ml)</label><input class="input" id="nutritionCustomFoodDensity" type="number" min="0.0001" max="10000" step="0.0001" placeholder="Dejar vacío si no se conoce"></div>
-          <div class="field"><label for="nutritionCustomFoodUnitWeight">Peso de una unidad (g)</label><input class="input" id="nutritionCustomFoodUnitWeight" type="number" min="0.1" max="100000" step="0.1" placeholder="Ej.: 120"></div><div class="field"><label for="nutritionCustomFoodPortionWeight">Peso de una porción (g)</label><input class="input" id="nutritionCustomFoodPortionWeight" type="number" min="0.1" max="100000" step="0.1" placeholder="Ej.: 180"></div>
+          <div class="field"><label for="nutritionCustomFoodCategory">Categoría (opcional)</label><input class="input" id="nutritionCustomFoodCategory" maxlength="80" placeholder="Ej.: Lácteos, cereales, frutas"></div>
+          <div class="field"><label for="nutritionCustomFoodDensity">Densidad (g/ml)</label><input class="input" id="nutritionCustomFoodDensity" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal" placeholder="Opcional"></div>
+          <div class="field"><label for="nutritionCustomFoodUnitWeight">Peso de una unidad (g)</label><input class="input" id="nutritionCustomFoodUnitWeight" type="number" min="0.1" max="100000" step="0.1" inputmode="decimal" placeholder="Ej.: 120"></div><div class="field"><label for="nutritionCustomFoodPortionWeight">Peso de una porción (g)</label><input class="input" id="nutritionCustomFoodPortionWeight" type="number" min="0.1" max="100000" step="0.1" inputmode="decimal" placeholder="Ej.: 180"></div>
         </div>
-        <p class="nutrition-advanced-note">Ingresá los nutrientes por 100 g correspondientes al estado elegido. Los ml solo se convierten si ingresás una densidad; unidades y porciones solo si conocés su peso en gramos. El estado no transforma automáticamente los valores nutricionales.</p>
+        <div class="field"><label for="nutritionCustomFoodIngredients">Ingredientes o descripción (opcional)</label><textarea class="input" id="nutritionCustomFoodIngredients" rows="2" maxlength="1200" placeholder="Ej.: avena, leche, banana…"></textarea></div>
+        <p class="nutrition-advanced-note">Ingresá los nutrientes según la etiqueta por cada 100 g, no por envase ni porción. Para los nutrientes obligatorios, un cero puede ser válido, pero ingresalo solo cuando la etiqueta indique cero. La fibra es opcional: dejala vacía si no está informada. Los ml requieren densidad; las unidades y porciones necesitan su peso conocido. El estado elegido no transforma automáticamente los valores.</p>
         <div class="nutrition-advanced-status" id="nutritionCustomFoodStatus" role="status" aria-live="polite"></div>
         <div class="nutrition-advanced-actions"><button type="button" class="nutrition-advanced-secondary" data-advanced-close>Cancelar</button><button type="submit" class="nutrition-advanced-primary" id="nutritionCustomFoodSave">${editing?'Guardar cambios':'Guardar alimento'}</button></div>
       </form>`);
     if(editing){
       $('nutritionCustomFoodName').value=txt(existingFood.name);
       $('nutritionCustomFoodBrand').value=txt(existingFood.brand);
-      $('nutritionCustomFoodCalories').value=String(num(existingFood.calories));
-      $('nutritionCustomFoodProtein').value=String(num(existingFood.protein));
-      $('nutritionCustomFoodCarbs').value=String(num(existingFood.carbs));
-      $('nutritionCustomFoodFat').value=String(num(existingFood.fat));
-      $('nutritionCustomFoodFiber').value=String(num(existingFood.fiber));
+      $('nutritionCustomFoodForm').dataset.e68Editing='1';
+      for(const [key,id,value] of [['calories','nutritionCustomFoodCalories',existingFood.calories],['protein','nutritionCustomFoodProtein',existingFood.protein],['carbs','nutritionCustomFoodCarbs',existingFood.carbs],['fat','nutritionCustomFoodFat',existingFood.fat]]){
+        const input=$(id),missing=foodMetricMissing(existingFood,key);
+        if(input){input.value=missing?'':String(num(value));input.required=!missing;input.dataset.e68OriginallyMissing=missing?'1':'0';}
+      }
+      const fiberInput=$('nutritionCustomFoodFiber'),fiberMissing=foodMetricMissing(existingFood,'fiber');
+      if(fiberInput){fiberInput.value=fiberMissing?'':String(num(existingFood.fiber));fiberInput.dataset.e68OriginallyMissing=fiberMissing?'1':'0';}
       $('nutritionCustomFoodServing').value=String(num(existingFood.servingQuantity)||100);
       $('nutritionCustomFoodPrep').value=String(existingFood.preparationState||'unspecified');
+      $('nutritionCustomFoodCategory').value=txt(existingFood.categories);
+      $('nutritionCustomFoodIngredients').value=txt(existingFood.ingredients);
       $('nutritionCustomFoodDensity').value=existingFood.densityGPerMl?String(existingFood.densityGPerMl):'';
       $('nutritionCustomFoodUnitWeight').value=existingFood.gramsPerUnit?String(existingFood.gramsPerUnit):'';
       $('nutritionCustomFoodPortionWeight').value=existingFood.gramsPerPortion?String(existingFood.gramsPerPortion):'';
@@ -146,18 +172,44 @@
       e.preventDefault();
       const status=$('nutritionCustomFoodStatus'),save=$('nutritionCustomFoodSave');
       const name=txt($('nutritionCustomFoodName')?.value);
-      const values={calories:num($('nutritionCustomFoodCalories')?.value),protein:num($('nutritionCustomFoodProtein')?.value),carbs:num($('nutritionCustomFoodCarbs')?.value),fat:num($('nutritionCustomFoodFat')?.value),fiber:num($('nutritionCustomFoodFiber')?.value)};
+      const macroInputs={calories:$('nutritionCustomFoodCalories'),protein:$('nutritionCustomFoodProtein'),carbs:$('nutritionCustomFoodCarbs'),fat:$('nutritionCustomFoodFat')};
+      const missingRequired=Object.entries(macroInputs).filter(([,input])=>input&&input.value.trim()===''&&input.dataset.e68OriginallyMissing!=='1');
+      if(missingRequired.length){if(status)status.textContent='Completá los nutrientes obligatorios por 100 g. Si un valor es cero, ingresá 0 explícitamente.';missingRequired[0][1]?.focus();return}
+      const values={calories:num(macroInputs.calories?.value),protein:num(macroInputs.protein?.value),carbs:num(macroInputs.carbs?.value),fat:num(macroInputs.fat?.value),fiber:num($('nutritionCustomFoodFiber')?.value)};
+      const fiberRaw=txt($('nutritionCustomFoodFiber')?.value);
       if(!name){if(status)status.textContent='Ingresá un nombre.';return}
       const densityRaw=txt($('nutritionCustomFoodDensity')?.value),unitWeightRaw=txt($('nutritionCustomFoodUnitWeight')?.value),portionWeightRaw=txt($('nutritionCustomFoodPortionWeight')?.value);
       const density=densityRaw===''?null:Number(densityRaw),unitWeight=unitWeightRaw===''?null:Number(unitWeightRaw),portionWeight=portionWeightRaw===''?null:Number(portionWeightRaw);
+      if(fiberRaw!==''&&(!Number.isFinite(values.fiber)||values.fiber<0||values.fiber>100)){if(status)status.textContent='La fibra debe ser un número entre 0 y 100 g por 100 g, o quedar vacía si no está informada.';return}
       if((density!==null&&(!Number.isFinite(density)||density<=0))||(unitWeight!==null&&(!Number.isFinite(unitWeight)||unitWeight<=0))||(portionWeight!==null&&(!Number.isFinite(portionWeight)||portionWeight<=0))){if(status)status.textContent='La densidad y los pesos por unidad o porción deben ser mayores que cero, o dejarse vacíos si no se conocen.';return}
-      if(Object.values(values).some(v=>v<0)||values.protein>100||values.carbs>100||values.fat>100||values.fiber>100||values.calories>1000||values.protein+values.carbs+values.fat>100.5){if(status)status.textContent='Revisá los valores por 100 g: no pueden ser negativos, superar los límites ni sumar más de 100 g entre proteínas, carbohidratos y grasas.';return}
+      if(Object.values(values).some(v=>v<0)||values.protein>100||values.carbs>100||values.fat>100||(fiberRaw!==''&&values.fiber>100)||values.calories>1000||values.protein+values.carbs+values.fat>100.5){if(status)status.textContent='Revisá los valores por 100 g: no pueden ser negativos, superar los límites ni sumar más de 100 g entre proteínas, carbohidratos y grasas.';return}
       if(!data()?.saveUserFood){if(status)status.textContent='La persistencia nutricional todavía no está disponible.';return}
       if(save){save.disabled=true;save.textContent='Guardando…'}
       try{
         const customKey=(value)=>txt(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,70)||'alimento';
         const brand=txt($('nutritionCustomFoodBrand')?.value);
-        const food={name,brand,source:'Alimento personalizado',sourceType:editing?(existingFood.recordSource||'custom'):'custom',externalId:editing?(existingFood.externalId||existingFood.id):`custom-${customKey(name)}-${customKey(brand||'sin-marca')}`,fingerprint:editing?existingFood.fingerprint:undefined,userFoodId:editing?existingFood.userFoodId:null,unit:'g',preparationState:String($('nutritionCustomFoodPrep')?.value||'unspecified'),densityGPerMl:density,gramsPerUnit:unitWeight,gramsPerPortion:portionWeight,defaultQuantity:Math.max(.1,num($('nutritionCustomFoodServing')?.value)||100),servingQuantity:Math.max(.1,num($('nutritionCustomFoodServing')?.value)||100),servingSize:editing?(existingFood.servingSize||'Porción habitual'):'Porción habitual',calories:values.calories,protein:values.protein,carbs:values.carbs,fat:values.fat,fiber:values.fiber,isGeneric:editing?existingFood.isGeneric===true:false,ingredients:editing?txt(existingFood.ingredients):'',categories:editing?txt(existingFood.categories):'Personalizado',labels:editing?txt(existingFood.labels):'',imageUrl:editing?txt(existingFood.imageUrl):''};
+        const originalMissing=editing?(Array.isArray(existingFood.nutritionMissing)?existingFood.nutritionMissing:[]):[];
+        const genericMissing=originalMissing.some(value=>/datos nutricionales por revisar|nutricion incompleta|nutrientes? sin verificar/i.test(txt(value)));
+        const inputsForMissing={...macroInputs,fiber:$('nutritionCustomFoodFiber')};
+        const remainingMissing=originalMissing.filter(label=>{
+          const normalized=txt(label).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+          if(/datos nutricionales por revisar|nutricion incompleta|nutrientes? sin verificar|nutrition data incomplete/.test(normalized))return Object.values(macroInputs).some(input=>String(input?.value??'').trim()==='');
+          const field=Object.entries({calories:['caloria','energia','energy','kcal'],protein:['proteina','protein'],carbs:['carbohidrato','carbohydrate','carbs'],fat:['grasa','fat'],fiber:['fibra','fiber','fibre']}).find(([,aliases])=>aliases.some(alias=>normalized.includes(alias)));
+          return field?String(inputsForMissing[field[0]]?.value??'').trim()==='':true;
+        });
+        if(genericMissing&&Object.values(macroInputs).some(input=>String(input?.value??'').trim()==='')&&!remainingMissing.length)remainingMissing.push('datos nutricionales por revisar');
+        if(fiberRaw===''&&!remainingMissing.some(label=>/^(fibra|fiber|fibre)$/i.test(txt(label))))remainingMissing.push('fibra');
+        const customIngredients=txt($('nutritionCustomFoodIngredients')?.value);
+        const customCategory=txt($('nutritionCustomFoodCategory')?.value);
+        const food={name,brand,source:'Alimento personalizado',sourceType:editing?(existingFood.recordSource||'custom'):'custom',externalId:editing?(existingFood.externalId||existingFood.id):`custom-${customKey(name)}-${customKey(brand||'sin-marca')}`,fingerprint:editing?existingFood.fingerprint:undefined,userFoodId:editing?existingFood.userFoodId:null,unit:'g',preparationState:String($('nutritionCustomFoodPrep')?.value||'unspecified'),densityGPerMl:density,gramsPerUnit:unitWeight,gramsPerPortion:portionWeight,defaultQuantity:Math.max(.1,num($('nutritionCustomFoodServing')?.value)||100),servingQuantity:Math.max(.1,num($('nutritionCustomFoodServing')?.value)||100),servingSize:editing?(existingFood.servingSize||'Porción habitual'):'Porción habitual',calories:values.calories,protein:values.protein,carbs:values.carbs,fat:values.fat,fiber:values.fiber,nutritionMissing:remainingMissing,isGeneric:editing?existingFood.isGeneric===true:false,ingredients:customIngredients,categories:customCategory||(editing?txt(existingFood.categories):'Personalizado'),labels:editing?txt(existingFood.labels):'',imageUrl:editing?txt(existingFood.imageUrl):''};
+        const qualityGate=window.AgendaNutritionFoodQualityE54;
+        if(typeof qualityGate?.beforeSave==='function'){
+          const proceed=await qualityGate.beforeSave(food,{editing,existingFood,form:$('nutritionCustomFoodForm'),status,save});
+          if(proceed!==true){
+            if(save){save.disabled=false;save.textContent=editing?'Guardar cambios':'Guardar alimento';}
+            return;
+          }
+        }
         const result=await data().saveUserFood(food);
         if(!result?.ok)throw new Error('Supabase no confirmó el guardado. Revisá la conexión y las migraciones de catálogo.');
         closeModal();
@@ -183,7 +235,15 @@
     if(status)status.textContent=(query.trim()||preparation!=='all')?`Mostrando ${filtered.length} de ${userFoodRowsCache.length} alimentos propios.`:(statusText||`${userFoodRowsCache.length} alimentos propios.`);
     if(!userFoodRowsCache.length){host.innerHTML='<div class="nutrition-advanced-empty">Todavía no guardaste alimentos personalizados. Podés crear uno y volver acá para editarlo.</div>';return}
     if(!filtered.length){host.innerHTML='<div class="nutrition-advanced-empty">No encontramos alimentos con esos filtros. Probá otra búsqueda o limpiá los filtros.</div>';return}
-    host.innerHTML=filtered.map(food=>`<article class="nutrition-user-food-card"><div class="nutrition-user-food-main"><strong>${esc(food.name)}</strong><small>${food.brand?esc(food.brand)+' · ':''}Por 100 g · ${food.preparationState==='raw'?'Crudo':food.preparationState==='cooked'?'Cocido':food.preparationState==='prepared'?'Preparado':'estado no especificado'}</small><span>${fmt(food.calories)} kcal · P ${fmt(food.protein)} g · C ${fmt(food.carbs)} g · G ${fmt(food.fat)} g${food.fiber!=null?' · Fibra '+fmt(food.fiber)+' g':''}</span><small>Porción habitual: ${fmt(food.servingQuantity||100)} g${food.densityGPerMl?` · Densidad ${fmt(food.densityGPerMl)} g/ml`:''}${food.gramsPerUnit?` · Unidad ${fmt(food.gramsPerUnit)} g`:''}${food.gramsPerPortion?` · Porción ${fmt(food.gramsPerPortion)} g`:''}</small></div><div class="nutrition-user-food-actions"><button type="button" class="nutrition-advanced-secondary" data-user-food-edit="${esc(food.userFoodId)}">Editar</button><button type="button" class="nutrition-advanced-danger" data-user-food-delete="${esc(food.userFoodId)}">Eliminar</button></div></article>`).join('');
+    host.innerHTML=filtered.map(food=>{
+      const quality=foodQualityInfo(food);
+      const missing=Array.isArray(food.nutritionMissing)?food.nutritionMissing:[];
+      const metric=(key)=>foodMetricMissing(food,key)?'—':fmt(food[key]);
+      const prep=food.preparationState==='raw'?'Crudo':food.preparationState==='cooked'?'Cocido':food.preparationState==='prepared'?'Preparado':'estado no especificado';
+      const portion=`Porción habitual: ${fmt(food.servingQuantity||100)} g${food.densityGPerMl?` · Densidad ${fmt(food.densityGPerMl)} g/ml`:''}${food.gramsPerUnit?` · Unidad ${fmt(food.gramsPerUnit)} g`:''}${food.gramsPerPortion?` · Porción ${fmt(food.gramsPerPortion)} g`:''}`;
+      const source=txt(food.sourceLabel||food.source||'Origen no registrado');
+      return `<article class="nutrition-user-food-card"><div class="nutrition-user-food-main"><strong>${esc(food.name)}</strong><small>${food.brand?esc(food.brand)+' · ':''}Por 100 g · ${prep}</small><span class="e68-user-food-quality is-${esc(quality.key)}" title="${esc(quality.detail)}">${esc(quality.label)}</span><span class="e68-user-food-macros">${metric('calories')} kcal · P ${metric('protein')} g · C ${metric('carbs')} g · G ${metric('fat')} g · Fibra ${metric('fiber')} g</span>${missing.length?`<small class="e68-user-food-missing">Pendiente: ${esc(missing.join(', '))}</small>`:''}<small class="e68-user-food-source">Origen: ${esc(source)}</small><small>${esc(portion)}</small></div><div class="nutrition-user-food-actions"><button type="button" class="nutrition-advanced-secondary" data-user-food-edit="${esc(food.userFoodId)}">Editar</button><button type="button" class="nutrition-advanced-danger" data-user-food-delete="${esc(food.userFoodId)}">Eliminar</button></div></article>`;
+    }).join('');
     host.querySelectorAll('[data-user-food-edit]').forEach(button=>button.addEventListener('click',()=>{
       const food=userFoodRowsCache.find(item=>String(item.userFoodId)===button.dataset.userFoodEdit);
       if(food)customFoodModal(food);
@@ -293,9 +353,37 @@
     let undoTimer=0,recipeSaving=false,baselineSignature='';
     const recipeEditorSignature=()=>JSON.stringify({name:txt($('nutritionRecipeName')?.value),notes:txt($('nutritionRecipeNotes')?.value),instructions:txt($('nutritionRecipeInstructions')?.value),prep:txt($('nutritionRecipePrepTime')?.value),cook:txt($('nutritionRecipeCookTime')?.value),servings:txt($('nutritionRecipeServings')?.value),finishedWeight:txt($('nutritionRecipeFinishedWeight')?.value),ingredients:editorIngredients});
     const hasRecipeChanges=()=>Boolean(baselineSignature)&&recipeEditorSignature()!==baselineSignature;
+    const recipeQualityBridge={
+      getDraft(){
+        const finishedRaw=txt($('nutritionRecipeFinishedWeight')?.value);
+        let totals=null,calculationError='';
+        try{totals=recipeTotals(editorIngredients,finishedRaw===''?null:Number(finishedRaw));}
+        catch(error){calculationError=txt(error?.message)||'No se pudo calcular la receta con las unidades actuales.';}
+        return {
+          name:txt($('nutritionRecipeName')?.value),
+          notes:txt($('nutritionRecipeNotes')?.value),
+          instructions:txt($('nutritionRecipeInstructions')?.value).split(/\r?\n/).map(txt).filter(Boolean),
+          prepTime:txt($('nutritionRecipePrepTime')?.value),
+          cookTime:txt($('nutritionRecipeCookTime')?.value),
+          servings:txt($('nutritionRecipeServings')?.value),
+          finishedWeight:finishedRaw,
+          ingredients:editorIngredients.map(item=>({...item})),
+          ingredientMissingMetrics:editorIngredients.map(item=>({name:txt(item?.name||item?.food_name)||'Ingrediente',metrics:Object.keys(RECIPE_METRICS).filter(key=>recipeIngredientMetricUnknown(item,key))})),
+          totals:totals?{...totals,unknownMetrics:Array.isArray(totals.unknownMetrics)?[...totals.unknownMetrics]:[]}:null,
+          calculationError,
+          editing: Boolean(existingRecipe?.id)
+        };
+      }
+    };
+    if(typeof window!=='undefined')window.__agendaNutritionRecipeDraftE53=recipeQualityBridge;
+    function publishRecipeQualityDraft(){
+      if(typeof window==='undefined')return;
+      try{window.dispatchEvent(new Event('agenda:recipe-draft-changed-e53'));}catch(_){}
+    }
     function cleanupRecipeEditorGuards(){
       if(undoTimer){clearTimeout(undoTimer);undoTimer=0;}
       if(typeof window!=='undefined'&&window.__agendaE25RecipeBeforeUnload){window.removeEventListener('beforeunload',window.__agendaE25RecipeBeforeUnload);window.__agendaE25RecipeBeforeUnload=null;}
+      if(typeof window!=='undefined'&&window.__agendaNutritionRecipeDraftE53===recipeQualityBridge){delete window.__agendaNutritionRecipeDraftE53;try{window.dispatchEvent(new Event('agenda:recipe-draft-closed-e53'));}catch(_){}}
     }
     function recipeUndoRender(){
       if(undoTimer){clearTimeout(undoTimer);undoTimer=0;}
@@ -326,6 +414,7 @@
         }
       }
       const count=$('nutritionRecipeIngredientCount');if(count)count.textContent=`${editorIngredients.length} elemento${editorIngredients.length===1?'':'s'}`;
+      publishRecipeQualityDraft();
     }
 
     function renderIngredientEditor(){

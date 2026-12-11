@@ -28,7 +28,7 @@
     colacion:['colacion','colaciones','collation'],
     sleep:['sleep','antes de dormir','antes_de_dormir'],
   };
-  let overlay=null,returnFocus=null,busy=false,report=null;
+  let overlay=null,returnFocus=null,busy=false,report=null,verificationDialog=null,verificationReturnFocus=null;
   function esc(value){const node=document.createElement('span');node.textContent=String(value??'');return node.innerHTML}
   function safeUrl(value){const url=text(value);return /^https?:\/\//i.test(url)?url:''}
   function csvCell(value){let s=String(value??'');if(/^[\u0000-\u0020]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
@@ -97,12 +97,121 @@
     if(food?.nutrition_verified_at){const stamp=Date.parse(food.nutrition_verified_at);if(!Number.isFinite(stamp))add('verification_date_invalid','warning','Fecha de verificación inválida','La fecha guardada no se pudo interpretar.');else if(stamp>now.getTime()+86400000)add('verification_date_future','warning','Fecha de verificación futura','La fecha de revisión es posterior a la fecha actual.');else if(now.getTime()-stamp>730*86400000)add('verification_date_old','info','Verificación antigua','La confirmación registrada tiene más de dos años. Conviene revisar si el envase o la formulación siguen siendo iguales.');}
     return {foodId:food?.id??null,name:text(food?.name)||'Alimento sin nombre',brand:text(food?.brand),status:sourceStatus,source:text(food?.data_source_label||food?.source)||'Origen no registrado',verifiedAt:food?.nutrition_verified_at||null,issues};
   }
+  const VERIFICATION_NUTRIENTS=[
+    {key:'calories_per_100g',label:'Calorías',unit:'kcal'},
+    {key:'protein_per_100g',label:'Proteínas',unit:'g'},
+    {key:'carbs_per_100g',label:'Carbohidratos',unit:'g'},
+    {key:'fat_per_100g',label:'Grasas',unit:'g'},
+    {key:'fiber_per_100g',label:'Fibra',unit:'g'}
+  ];
+  function verificationReadiness(food){
+    const blockers=[],warnings=[];
+    if(!food||!text(food.id))blockers.push('No se pudo identificar el registro de la biblioteca.');
+    if(!text(food?.updated_at))blockers.push('El registro no incluye una fecha de actualización; recargá el informe antes de verificar.');
+    const missing=Array.isArray(food?.nutrition_missing_fields)?food.nutrition_missing_fields.map(text).filter(Boolean):[];
+    if(missing.length)blockers.push(`Hay nutrientes declarados como faltantes: ${missing.join(', ')}. Completá los datos antes de registrar la revisión.`);
+    for(const metric of VERIFICATION_NUTRIENTS){
+      const raw=food?.[metric.key];
+      if(raw===null||raw===undefined||String(raw).trim()==='')blockers.push(`Falta un valor numérico para ${metric.label.toLowerCase()} por 100 g.`);
+      else if(!Number.isFinite(Number(raw)))blockers.push(`${metric.label} contiene un valor que no es numérico.`);
+      else if(Number(raw)<0)blockers.push(`${metric.label} tiene un valor negativo; corregilo antes de verificar.`);
+    }
+    const audit=auditFood(food||{});
+    for(const issue of audit.issues){
+      if(issue.severity==='error'){
+        const message=`${issue.title}: ${issue.detail}`;
+        if(!blockers.includes(message))blockers.push(message);
+      }else warnings.push(issue);
+    }
+    return {ok:blockers.length===0,blockers:[...new Set(blockers)],warnings,audit,metrics:VERIFICATION_NUTRIENTS.map(metric=>({...metric,value:food?.[metric.key]===null||food?.[metric.key]===undefined||String(food?.[metric.key]).trim()===''?null:Number(food[metric.key])}))};
+  }
+  function verificationSnapshot(food){
+    const snapshot={id:String(food?.id??''),updated_at:food?.updated_at??null,name:food?.name??'',brand:food?.brand??'',source:food?.source??'',data_source_label:food?.data_source_label??'',data_source_url:food?.data_source_url??'',nutrition_quality_status:food?.nutrition_quality_status??'',nutrition_missing_fields:Array.isArray(food?.nutrition_missing_fields)?food.nutrition_missing_fields.slice():[]};
+    for(const metric of VERIFICATION_NUTRIENTS)snapshot[metric.key]=food?.[metric.key]===null||food?.[metric.key]===undefined||String(food?.[metric.key]).trim()===''?null:Number(food[metric.key]);
+    return snapshot;
+  }
+  function formatVerificationMetric(metric){if(metric.value===null||!Number.isFinite(metric.value))return 'Sin dato';return new Intl.NumberFormat('es-AR',{maximumFractionDigits:2}).format(metric.value)+` ${metric.unit}`;}
+  function closeVerificationReview(restoreFocus=true){
+    const dialog=verificationDialog;verificationDialog=null;
+    if(dialog)dialog.remove();
+    if(restoreFocus&&verificationReturnFocus?.isConnected)verificationReturnFocus.focus();
+    verificationReturnFocus=null;
+  }
+  function openVerificationReview(food){
+    const readiness=verificationReadiness(food);
+    if(!readiness.ok){setStatus(`No se puede registrar la revisión todavía: ${readiness.blockers.join(' ')}`);return;}
+    const uid=activeUserId();if(!uid){setStatus('No se pudo identificar la cuenta activa. Iniciá sesión de nuevo.');return;}
+    if(verificationDialog)closeVerificationReview(false);
+    verificationReturnFocus=document.activeElement;
+    const backdrop=document.createElement('div');backdrop.className='nutrition-quality-verify-backdrop';backdrop.id='nutritionQualityVerifyBackdrop';
+    const sourceLabel=text(food.data_source_label||food.source)||'Origen no registrado';
+    const sourceUrl=safeUrl(food.data_source_url);
+    const warningHtml=readiness.warnings.length
+      ?`<div class="nutrition-quality-verify-warnings"><h4>Advertencias que requieren tu atención</h4><ul>${readiness.warnings.map(issue=>`<li><strong>${esc(issue.title)}:</strong> ${esc(issue.detail)}</li>`).join('')}</ul></div>`
+      :'<p class="nutrition-quality-verify-clean">No se detectaron advertencias automáticas. Esto no garantiza por sí solo la exactitud de los valores.</p>';
+    const metricsHtml=readiness.metrics.map(metric=>`<div><dt>${esc(metric.label)}</dt><dd>${esc(formatVerificationMetric(metric))}<small>por 100 g</small></dd></div>`).join('');
+    backdrop.innerHTML=`<section class="nutrition-quality-verify-dialog" role="dialog" aria-modal="true" aria-labelledby="nutritionQualityVerifyTitle" aria-describedby="nutritionQualityVerifyIntro" tabindex="-1"><header><div><p class="nutrition-quality-verify-eyebrow">Revisión de datos</p><h3 id="nutritionQualityVerifyTitle">${esc(food.name||'Alimento')}</h3><p id="nutritionQualityVerifyIntro">Revisá los valores actuales antes de registrar que comprobaste la etiqueta o una fuente fiable.</p></div><button type="button" class="nutrition-quality-verify-close" data-verify-cancel aria-label="Cerrar revisión">×</button></header><div class="nutrition-quality-verify-meta"><span>${esc(food.brand||'Sin marca indicada')}</span><span>${esc(sourceLabel)}</span>${sourceUrl?`<a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Abrir fuente original ↗</a>`:''}</div><dl class="nutrition-quality-verify-metrics">${metricsHtml}</dl>${warningHtml}<label class="nutrition-quality-verify-confirm"><input id="nutritionQualityVerifyAcknowledged" type="checkbox"><span>Confirmo que revisé los valores actuales contra la etiqueta del envase o una fuente fiable${readiness.warnings.length?' y que tuve en cuenta las advertencias anteriores':''}.</span></label><p class="nutrition-quality-verify-error" id="nutritionQualityVerifyError" role="alert" aria-live="assertive"></p><footer><button type="button" class="small-btn" data-verify-cancel>Volver sin guardar</button><button type="button" class="small-btn nutrition-quality-verify-submit" data-verify-submit disabled>Registrar mi revisión</button></footer><p class="nutrition-quality-verify-footnote">Esta acción registra tu confirmación personal; no certifica el producto de forma independiente ni modifica los valores nutricionales.</p></section>`;
+    document.body.appendChild(backdrop);verificationDialog=backdrop;
+    const checkbox=backdrop.querySelector('#nutritionQualityVerifyAcknowledged');const submit=backdrop.querySelector('[data-verify-submit]');
+    checkbox.addEventListener('change',()=>{submit.disabled=!checkbox.checked;});
+    backdrop.querySelectorAll('[data-verify-cancel]').forEach(button=>button.addEventListener('click',()=>closeVerificationReview(true)));
+    backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeVerificationReview(true);});
+    submit.addEventListener('click',async()=>{
+      if(submit.disabled||busy)return;
+      if(activeUserId()!==uid){backdrop.querySelector('#nutritionQualityVerifyError').textContent='La cuenta cambió. No se registró ninguna revisión. Cerrá este cuadro y recargá el informe.';return;}
+      const api=window.AgendaNutritionData;if(typeof api?.markUserFoodVerified!=='function'){backdrop.querySelector('#nutritionQualityVerifyError').textContent='La función de verificación no está disponible. Recargá la aplicación e intentá de nuevo.';return;}
+      busy=true;submit.disabled=true;backdrop.querySelectorAll('button,input').forEach(node=>node.disabled=true);renderButtons();setStatus(`Registrando tu revisión de «${food.name}»…`);
+      try{
+        await api.markUserFoodVerified(food.id,{expectedSnapshot:verificationSnapshot(food)});
+        if(activeUserId()!==uid)throw new Error('La cuenta cambió durante la operación. Recargá para comprobar el estado de la revisión.');
+        const prior=report;closeVerificationReview(false);busy=false;
+        await refresh();
+        if(report&&prior)setStatus(`Se registró tu revisión de «${food.name}» y se actualizó el informe.`);
+      }catch(error){
+        busy=false;renderButtons();backdrop.querySelector('#nutritionQualityVerifyError').textContent=error?.message||'No se pudo registrar la revisión. Volvé a comprobar los datos e intentá otra vez.';
+        backdrop.querySelectorAll('button,input').forEach(node=>node.disabled=false);submit.disabled=!checkbox.checked;
+        setStatus(`No se pudo registrar la revisión de «${food.name}».`);
+      }
+    });
+    backdrop.querySelector('.nutrition-quality-verify-dialog').focus();checkbox.focus();
+  }
   function qualityAudit(foods,now=new Date()){
     const items=(foods||[]).map(food=>auditFood(food,now));const flagged=items.filter(item=>item.issues.length>0);let errors=0,warnings=0,info=0;for(const item of flagged)for(const issue of item.issues){if(issue.severity==='error')errors++;else if(issue.severity==='info')info++;else warnings++;}
     return {foodCount:items.length,flaggedFoods:flagged.length,cleanFoods:items.length-flagged.length,errors,warnings,info,items};
   }
   function auditCsvRows(foods,now=new Date()){
     const rows=[];for(const food of foods||[]){const item=auditFood(food,now);if(!item.issues.length){rows.push([item.foodId,item.name,item.brand,item.status,item.source,'sin_alertas','Sin alertas detectadas','Los valores superaron las reglas orientativas de esta revisión. Esto no certifica su exactitud.',item.verifiedAt||'']);continue;}for(const issue of item.issues)rows.push([item.foodId,item.name,item.brand,item.status,item.source,issue.severity,issue.title,issue.detail,item.verifiedAt||'']);}return rows;
+  }
+
+  // E55: filtros seguros para convertir el informe en una cola accionable de revisión.
+  function filterQualityFoods(foods,query='',filter='all',sort='priority',now=new Date()){
+    const q=normaliseMissing(query);
+    const rows=(Array.isArray(foods)?foods:[]).map(food=>({food,audit:auditFood(food,now)}));
+    const filtered=rows.filter(({food,audit})=>{
+      const status=labels[food?.nutrition_quality_status]?food.nutrition_quality_status:'legacy_unverified';
+      const missing=Array.isArray(food?.nutrition_missing_fields)?food.nutrition_missing_fields:[];
+      if(q){const hay=normaliseMissing([food?.name,food?.brand,food?.source,food?.data_source_label,food?.data_source_url,food?.external_id,food?.id,status,...missing,...audit.issues.map(issue=>issue.title),...audit.issues.map(issue=>issue.detail)].filter(Boolean).join(' '));if(!q.split(/\s+/).every(token=>hay.includes(token)))return false;}
+      if(filter==='needs_attention'&&status==='user_verified'&&!audit.issues.length)return false;
+      if(filter==='incomplete'&&status!=='incomplete'&&!missing.length&&!audit.issues.some(issue=>/^nutrients_/.test(issue.code)))return false;
+      if(filter==='unverified'&&status==='user_verified')return false;
+      if(filter==='verified'&&status!=='user_verified')return false;
+      if(filter==='with_alerts'&&!audit.issues.length)return false;
+      return true;
+    });
+    const rank=({food,audit})=>{
+      if(audit.issues.some(issue=>issue.severity==='error'))return 0;
+      if(audit.issues.some(issue=>issue.severity==='warning'))return 1;
+      if(audit.issues.some(issue=>issue.severity==='info'))return 2;
+      if(food?.nutrition_quality_status==='incomplete'||(Array.isArray(food?.nutrition_missing_fields)&&food.nutrition_missing_fields.length))return 3;
+      if(food?.nutrition_quality_status!=='user_verified')return 4;
+      return 5;
+    };
+    filtered.sort((a,b)=>{
+      if(sort==='name')return text(a.food?.name).localeCompare(text(b.food?.name),'es',{sensitivity:'base'})||text(a.food?.brand).localeCompare(text(b.food?.brand),'es',{sensitivity:'base'});
+      if(sort==='recent')return (Date.parse(b.food?.updated_at||'')||0)-(Date.parse(a.food?.updated_at||'')||0)||text(a.food?.name).localeCompare(text(b.food?.name),'es');
+      return rank(a)-rank(b)||text(a.food?.name).localeCompare(text(b.food?.name),'es',{sensitivity:'base'});
+    });
+    return filtered.map(row=>row.food);
   }
   function downloadCsv(filename,headers,rows){
     const content='\uFEFF'+[headers,...rows].map(row=>row.map(csvCell).join(';')).join('\r\n');
@@ -143,22 +252,52 @@
     $('nutritionQualityExportDaily').disabled=busy||!(report.dailySummary||[]).length;
     $('nutritionQualityExportAudit').disabled=!foods.length||busy;
     renderDailySummary();renderComparison();renderAudit();
-    if(!foods.length){list.innerHTML='<div class="nutrition-quality-empty">Todavía no hay alimentos propios guardados. Los registros del catálogo externo se identifican al seleccionarlos y quedan trazados cuando se usan en una comida.</div>';return;}
-    const visible=foods.slice(0,120);
+    renderFoodsList();
+  }
+  function renderFoodsList(){
+    const list=$('nutritionQualityFoods');if(!list||!report)return;
+    const foods=report.foods||[];
+    if(!foods.length){list.innerHTML='<div class="nutrition-quality-empty">Todavía no hay alimentos propios guardados. Los registros del catálogo externo se identifican al seleccionarlos y quedan trazados cuando se usan en una comida.</div>';const summary=$('nutritionQualityFoodFilterSummary');if(summary)summary.textContent='No hay alimentos propios para revisar.';return;}
+    const query=$('nutritionQualityFoodSearch')?.value||'';
+    const filter=$('nutritionQualityFoodFilter')?.value||'all';
+    const sort=$('nutritionQualityFoodSort')?.value||'priority';
+    const filtered=filterQualityFoods(foods,query,filter,sort);
+    const summary=$('nutritionQualityFoodFilterSummary');
+    if(summary)summary.textContent=`Mostrando ${Math.min(filtered.length,120)} de ${filtered.length} coincidencia(s), de ${foods.length} alimento(s) cargado(s). La auditoría y los CSV incluyen todos los alimentos, independientemente de estos filtros.`;
+    if(!filtered.length){list.innerHTML='<div class="nutrition-quality-empty">No hay alimentos que coincidan con esta búsqueda y estos filtros. Probá otra palabra o seleccioná «Todos».</div>';return;}
+    const visible=filtered.slice(0,120);
     list.innerHTML=visible.map(food=>{
       const statusKey=labels[food.nutrition_quality_status]?food.nutrition_quality_status:'legacy_unverified';
       const missing=Array.isArray(food.nutrition_missing_fields)?food.nutrition_missing_fields:[];
       const sourceUrl=safeUrl(food.data_source_url);const audit=auditFood(food);
-      const canVerify=statusKey!=='user_verified'&&missing.length===0;
+      const readiness=verificationReadiness(food);const canVerify=readiness.ok;
       const verifyDate=food.nutrition_verified_at?` · Revisado: ${String(food.nutrition_verified_at).slice(0,10)}`:'';
       const alertLine=audit.issues.length?` · ${audit.issues.length} alerta(s) orientativa(s)`:' · Sin alertas de reglas';
-      return `<article class="nutrition-quality-food" data-quality-food="${esc(food.id)}"><div class="nutrition-quality-food-main"><strong>${esc(food.name||'Alimento')}</strong><span>${esc(food.brand||'Sin marca')} · ${esc(food.data_source_label||food.source||'Origen no registrado')}</span><small>${esc(qualityLabel(statusKey))}${missing.length?` · Faltan: ${esc(missing.join(', '))}`:''}${esc(verifyDate+alertLine)}</small>${sourceUrl?`<a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Ver fuente original ↗</a>`:''}</div><div class="nutrition-quality-food-actions">${statusKey==='user_verified'?'<span class="nutrition-quality-verified">✓ Verificación registrada</span>':canVerify?`<button type="button" class="small-btn nutrition-quality-verify" data-verify-food="${esc(food.id)}">Confirmé la etiqueta</button>`:'<span class="nutrition-quality-needs-data">Completar datos primero</span>'}</div></article>`;
+      return `<article class="nutrition-quality-food" data-quality-food="${esc(food.id)}"><div class="nutrition-quality-food-main"><strong>${esc(food.name||'Alimento')}</strong><span>${esc(food.brand||'Sin marca')} · ${esc(food.data_source_label||food.source||'Origen no registrado')}</span><small>${esc(qualityLabel(statusKey))}${missing.length?` · Faltan: ${esc(missing.join(', '))}`:''}${esc(verifyDate+alertLine)}</small>${sourceUrl?`<a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Ver fuente original ↗</a>`:''}</div><div class="nutrition-quality-food-actions"><button type="button" class="small-btn nutrition-quality-change-history" data-food-history="${esc(food.id)}" data-food-history-name="${esc(food.name||'Alimento')}" data-food-history-owner="${esc(food.user_id||'')}" aria-label="Ver historial de cambios de ${esc(food.name||'alimento')}">Historial</button><button type="button" class="small-btn nutrition-quality-edit" data-edit-food="${esc(food.id)}" aria-label="Editar ${esc(food.name||'alimento')}">Editar alimento</button><button type="button" class="small-btn nutrition-quality-transcribe" data-label-correction="${esc(food.id)}" aria-label="Transcribir o corregir la etiqueta de ${esc(food.name||'alimento')}">Transcribir etiqueta</button>${statusKey==='user_verified'&&!audit.issues.length?'<span class="nutrition-quality-verified">✓ Verificación registrada</span>':canVerify?`<button type="button" class="small-btn nutrition-quality-verify" data-verify-food="${esc(food.id)}">${statusKey==='user_verified'?'Revisar y actualizar confirmación':'Revisar y confirmar etiqueta'}</button>`:`<span class="nutrition-quality-needs-data" title="${esc(readiness.blockers.join(' '))}">${statusKey==='user_verified'?'Verificado anteriormente · corregir alertas':'Completar datos antes de verificar'}</span>`}</div></article>`;
     }).join('');
-    if(foods.length>visible.length){const note=document.createElement('p');note.className='nutrition-quality-note';note.textContent=`Se muestran ${visible.length} de ${foods.length} alimentos. La exportación incluye todos los registros.`;list.appendChild(note);}
+    if(filtered.length>visible.length){const note=document.createElement('p');note.className='nutrition-quality-note';note.textContent=`Se muestran ${visible.length} de ${filtered.length} coincidencias. La exportación incluye todos los registros.`;list.appendChild(note);}
+  }
+  function activeUserId(){try{if(typeof currentUser!=='undefined'&&currentUser?.id)return String(currentUser.id)}catch(_){}try{if(window.currentUser?.id)return String(window.currentUser.id)}catch(_){}return ''}
+  async function editUserFood(id){
+    if(busy)return;const uid=activeUserId();if(!uid){setStatus('No se pudo identificar la cuenta activa. Iniciá sesión nuevamente.');return;}
+    const api=window.AgendaNutritionData,editor=window.AgendaNutritionAdvanced;
+    if((typeof api?.loadUserFoodById!=='function'&&typeof api?.loadUserFoods!=='function')||typeof editor?.openCustomFood!=='function'){setStatus('No está disponible el editor de alimentos personalizados. Recargá la aplicación e intentá otra vez.');return;}
+    busy=true;renderButtons();setStatus('Cargando el alimento de tu cuenta para abrirlo de forma segura…');let selected=null;let failure='';
+    try{
+      if(typeof api.loadUserFoodById==='function')selected=await api.loadUserFoodById(id);
+      else{const owned=await api.loadUserFoods();selected=(Array.isArray(owned)?owned:[]).find(food=>String(food?.userFoodId||food?.user_food_id||'')===String(id))||null;}
+      if(activeUserId()!==uid)throw new Error('La cuenta cambió durante la consulta. No se abrió ningún editor.');
+      if(!selected)throw new Error('El alimento ya no aparece en la biblioteca de tu cuenta. Actualizá el informe.');
+      if(String(selected.userFoodId||selected.user_food_id||'')!==String(id))throw new Error('La respuesta no corresponde al alimento solicitado. No se abrió ningún editor.');
+    }
+    catch(error){failure=error?.message||'No se pudo cargar el alimento.';}
+    finally{busy=false;if(overlay)renderButtons();}
+    if(failure){setStatus(`No se pudo abrir el editor. ${failure}`);return;}
+    close();editor.openCustomFood(selected);
   }
   function deriveReport(){if(!report)return;const type=$('nutritionQualityMealType')?.value||'all';report.mealType=type;report.filteredHistory=filterHistoryByMealType(report.history||[],type);const {from,to}=report.historyRange||{};report.dailySummary=dailySummary(report.filteredHistory,from,to);report.dailyOverview=dailyOverview(report.dailySummary);const prior=filterHistoryByMealType(report.previousHistory||[],type);report.previousDailySummary=report.previousRange?dailySummary(prior,report.previousRange.from,report.previousRange.to):[];report.comparison=report.previousRange&&!report.comparisonError?comparePeriods(report.dailySummary,report.previousDailySummary):null;report.qualityAudit=qualityAudit(report.foods||[]);}
-  function close(){if(!overlay)return;document.removeEventListener('keydown',onKeyDown);overlay.remove();overlay=null;report=null;busy=false;returnFocus?.focus?.();returnFocus=null;}
-  function onKeyDown(event){if(event.key==='Escape'){event.preventDefault();close();return}if(event.key!=='Tab'||!overlay)return;const nodes=[...overlay.querySelectorAll('button:not([disabled]),a[href],select,input,textarea,[tabindex]:not([tabindex="-1"])')].filter(n=>!n.hidden);if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}
+  function close(){if(!overlay)return;if(window.AgendaNutritionLabelTranscriptionE57?.close)window.AgendaNutritionLabelTranscriptionE57.close(false);if(verificationDialog)closeVerificationReview(false);document.removeEventListener('keydown',onKeyDown);overlay.remove();overlay=null;report=null;busy=false;returnFocus?.focus?.();returnFocus=null;}
+  function onKeyDown(event){if(window.AgendaNutritionFoodQualityHistoryE58?.isOpen?.())return;if(window.AgendaNutritionLabelTranscriptionE57?.handleKeydown?.(event))return;if(verificationDialog){if(event.key==='Escape'){event.preventDefault();closeVerificationReview(true);return}if(event.key==='Tab'){const nodes=[...verificationDialog.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])')].filter(n=>!n.hidden);if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}return;}}if(event.key==='Escape'){event.preventDefault();close();return}if(event.key!=='Tab'||!overlay)return;const nodes=[...overlay.querySelectorAll('button:not([disabled]),a[href],select,input,textarea,[tabindex]:not([tabindex="-1"])')].filter(n=>!n.hidden);if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}
   async function refresh(){
     if(busy)return;const from=$('nutritionQualityFrom')?.value||'',to=$('nutritionQualityTo')?.value||'';const valid=validateDateRange(from,to);if(!valid.ok){report=null;clearReportView();renderButtons();setStatus(valid.error);return}
     busy=true;report=null;clearReportView();renderButtons();setStatus('Consultando alimentos, historial y período anterior equivalente…');
@@ -172,19 +311,14 @@
     finally{busy=false;if(overlay)renderButtons();}
   }
   function rangeMatchesReport(){return !!report&&report.historyRange?.from===$('nutritionQualityFrom')?.value&&report.historyRange?.to===$('nutritionQualityTo')?.value&&report.mealType===($('nutritionQualityMealType')?.value||'all')}
-  function renderButtons(){if(!$('nutritionQualityReload'))return;const matches=rangeMatchesReport();$('nutritionQualityReload').disabled=busy;$('nutritionQualityFrom').disabled=busy;$('nutritionQualityTo').disabled=busy;$('nutritionQualityMealType').disabled=busy;$('nutritionQualityExportHistory').disabled=busy||!matches||!report?.history?.length||!report?.filteredHistory?.length;$('nutritionQualityExportFoods').disabled=busy||!report?.foods?.length;$('nutritionQualityExportDaily').disabled=busy||!matches||!(report?.dailySummary?.length);$('nutritionQualityExportAudit').disabled=busy||!report?.foods?.length;}
-  function clearReportView(){for(const id of ['nutritionQualityCounts','nutritionQualityFoods','nutritionQualityDailyRows','nutritionQualityComparison','nutritionQualityAuditRows'])if($(id))$(id).replaceChildren();for(const id of ['nutritionQualityDailyOverview','nutritionQualityComparisonOverview','nutritionQualityAuditOverview'])if($(id))$(id).textContent='';}
+  function renderButtons(){if(!$('nutritionQualityReload'))return;const matches=rangeMatchesReport();$('nutritionQualityReload').disabled=busy;$('nutritionQualityFrom').disabled=busy;$('nutritionQualityTo').disabled=busy;$('nutritionQualityMealType').disabled=busy;if($('nutritionQualityFoodSearch'))$('nutritionQualityFoodSearch').disabled=busy;if($('nutritionQualityFoodFilter'))$('nutritionQualityFoodFilter').disabled=busy;if($('nutritionQualityFoodSort'))$('nutritionQualityFoodSort').disabled=busy;$('nutritionQualityExportHistory').disabled=busy||!matches||!report?.history?.length||!report?.filteredHistory?.length;$('nutritionQualityExportFoods').disabled=busy||!report?.foods?.length;$('nutritionQualityExportDaily').disabled=busy||!matches||!(report?.dailySummary?.length);$('nutritionQualityExportAudit').disabled=busy||!report?.foods?.length;}
+  function clearReportView(){for(const id of ['nutritionQualityCounts','nutritionQualityFoods','nutritionQualityDailyRows','nutritionQualityComparison','nutritionQualityAuditRows'])if($(id))$(id).replaceChildren();for(const id of ['nutritionQualityDailyOverview','nutritionQualityComparisonOverview','nutritionQualityAuditOverview','nutritionQualityFoodFilterSummary'])if($(id))$(id).textContent='';}
   function setStatus(message){const node=$('nutritionQualityStatus');if(node)node.textContent=message||''}
   async function verifyFood(id){
     if(busy)return;const food=report?.foods?.find(x=>String(x.id)===String(id));if(!food)return;
-    if(!confirm(`¿Confirmás que revisaste la etiqueta o una fuente fiable y verificaste los valores nutricionales de «${food.name}»? Esta acción registra tu confirmación; no certifica el producto de forma independiente.`))return;
-    const previousReport=report;const range={from:report?.historyRange?.from,to:report?.historyRange?.to};busy=true;renderButtons();setStatus(`Guardando la verificación de «${food.name}»…`);
-    try{
-      await window.AgendaNutritionData.markUserFoodVerified(id);
-      try{const now=await window.AgendaNutritionData.loadNutritionQualityReport(range);report={...previousReport,...now,previousRange:previousReport.previousRange,previousHistory:previousReport.previousHistory,comparisonError:previousReport.comparisonError};deriveReport();render();setStatus(`Se registró la revisión de «${food.name}» y se actualizó el informe.`);}
-      catch(reloadError){report=previousReport;setStatus(`La revisión de «${food.name}» se guardó correctamente, pero no se pudo actualizar el informe. Recargá el panel para ver el estado nuevo. ${reloadError?.message||''}`);}
-    }catch(error){report=previousReport;setStatus(`No se pudo registrar la verificación: ${error?.message||'error inesperado'}`);}
-    finally{busy=false;renderButtons();}
+    const readiness=verificationReadiness(food);
+    if(!readiness.ok){setStatus(`No se puede registrar la revisión todavía: ${readiness.blockers.join(' ')}`);return;}
+    openVerificationReview(food);
   }
   function bindModal(){
     overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
@@ -197,15 +331,18 @@
     $('nutritionQualityExportFoods').addEventListener('click',()=>{if(!report?.foods?.length)return;downloadCsv(`agenda-fich-alimentos-procedencia-${todayLocalIso()}.csv`,['Alimento','Marca','Fuente interna','ID externo','Procedencia visible','URL de origen','Estado de calidad','Nutrientes faltantes','kcal/100g','Proteínas g/100g','Carbohidratos g/100g','Grasas g/100g','Fibra g/100g','Verificado el','Actualizado el','Cantidad de alertas orientativas','Alertas'],foodRows(report.foods));setStatus('Informe de alimentos preparado. Las alertas son orientativas y no se modificaron los datos.');});
     $('nutritionQualityExportDaily').addEventListener('click',()=>{if(!report?.dailySummary?.length||!rangeMatchesReport())return;downloadCsv(`agenda-fich-resumen-diario-${exportRange()}-${exportCategory()}.csv`,['Fecha local','Estado del día','Cantidad de consumos','Calorías kcal','Proteínas g','Carbohidratos g','Grasas g','Registros con nutrientes incompletos'],dailyCsvRows(report.dailySummary));setStatus('Resumen diario exportado. Los días sin registros se distinguen de los días registrados con valores cero.');});
     $('nutritionQualityExportAudit').addEventListener('click',()=>{if(!report?.foods?.length)return;downloadCsv(`agenda-fich-auditoria-calidad-${todayLocalIso()}.csv`,['ID alimento','Alimento','Marca','Estado de calidad','Procedencia','Severidad','Hallazgo','Detalle y limitación','Verificado el'],auditCsvRows(report.foods));setStatus('Auditoría nutricional exportada. Revisá cada alerta manualmente; no hubo correcciones automáticas.');});
-    $('nutritionQualityFoods').addEventListener('click',event=>{const button=event.target.closest('[data-verify-food]');if(button)verifyFood(button.dataset.verifyFood);});
+    $('nutritionQualityFoods').addEventListener('click',event=>{const transcribe=event.target.closest('[data-label-correction]');if(transcribe){const food=report?.foods?.find(x=>String(x.id)===String(transcribe.dataset.labelCorrection));if(!food){setStatus('No se encontró el alimento en el informe actual. Recargá el informe.');return;}const api=window.AgendaNutritionLabelTranscriptionE57;if(typeof api?.open!=='function'){setStatus('La transcripción de etiquetas no está disponible. Recargá la aplicación.');return;}api.open(food);return;}const verify=event.target.closest('[data-verify-food]');if(verify){verifyFood(verify.dataset.verifyFood);return;}const edit=event.target.closest('[data-edit-food]');if(edit)editUserFood(edit.dataset.editFood);});
+    $('nutritionQualityFoodSearch')?.addEventListener('input',renderFoodsList);
+    $('nutritionQualityFoodFilter')?.addEventListener('change',renderFoodsList);
+    $('nutritionQualityFoodSort')?.addEventListener('change',renderFoodsList);
     document.addEventListener('keydown',onKeyDown);
   }
   function open(){
     if(overlay)close();returnFocus=document.activeElement;const range=defaultRange();
-    overlay=document.createElement('div');overlay.className='nutrition-quality-overlay';overlay.id='nutritionQualityOverlay';overlay.innerHTML=`<section class="nutrition-quality-dialog" role="dialog" aria-modal="true" aria-labelledby="nutritionQualityTitle" aria-describedby="nutritionQualityIntro"><header class="nutrition-quality-head"><div><h2 id="nutritionQualityTitle">Calidad, historial y exportación</h2><p id="nutritionQualityIntro">Revisá la procedencia de tus alimentos, detectá inconsistencias para revisión manual y compará períodos equivalentes. Las alertas son orientativas: no eliminan ni corrigen datos.</p></div><button type="button" id="nutritionQualityClose" class="nutrition-quality-close" aria-label="Cerrar informe">×</button></header><div class="nutrition-quality-filters"><label>Desde<input type="date" id="nutritionQualityFrom" value="${range.from}" required></label><label>Hasta<input type="date" id="nutritionQualityTo" value="${range.to}" required></label><label>Categoría<select id="nutritionQualityMealType"><option value="all">Todas las comidas</option><option value="breakfast">Desayuno</option><option value="media_manana">Media mañana</option><option value="pre">Pre entrenamiento</option><option value="post">Post entrenamiento</option><option value="lunch">Almuerzo</option><option value="snack">Merienda</option><option value="dinner">Cena</option><option value="colacion">Colación</option><option value="sleep">Antes de dormir</option><option value="other">Otra / sin categoría</option></select></label><button type="button" id="nutritionQualityReload" class="small-btn">Aplicar período</button></div><div class="nutrition-quality-toolbar"><button type="button" id="nutritionQualityExportFoods" class="small-btn">Exportar alimentos CSV</button><button type="button" id="nutritionQualityExportHistory" class="small-btn">Exportar historial CSV</button><button type="button" id="nutritionQualityExportDaily" class="small-btn">Exportar resumen diario</button><button type="button" id="nutritionQualityExportAudit" class="small-btn">Exportar auditoría CSV</button></div><p id="nutritionQualityStatus" class="nutrition-quality-status" role="status" aria-live="polite">Preparando informe…</p><div id="nutritionQualityCounts" class="nutrition-quality-counts"></div><section class="nutrition-quality-audit"><header><h3>Auditoría orientativa de calidad nutricional</h3><p id="nutritionQualityAuditOverview" class="nutrition-quality-note"></p></header><div id="nutritionQualityAuditRows" class="nutrition-quality-audit-list"></div></section><section class="nutrition-quality-comparison"><h3>Comparación con el período anterior equivalente</h3><p id="nutritionQualityComparisonOverview" class="nutrition-quality-note"></p><div id="nutritionQualityComparison" class="nutrition-quality-comparison-grid"></div></section><section class="nutrition-quality-daily"><h3>Resumen diario</h3><p id="nutritionQualityDailyOverview" class="nutrition-quality-note"></p><div class="nutrition-quality-table-wrap"><table><thead><tr><th>Fecha</th><th>Estado</th><th>Registros</th><th>kcal</th><th>Proteínas</th><th>Carbohidratos</th><th>Grasas</th><th>Incompletos</th></tr></thead><tbody id="nutritionQualityDailyRows"></tbody></table></div></section><div class="nutrition-quality-list-head"><h3>Mis alimentos</h3><p>«Confirmé la etiqueta» guarda tu confirmación, no una certificación independiente.</p></div><div id="nutritionQualityFoods" class="nutrition-quality-food-list"></div><footer class="nutrition-quality-footer">Los registros antiguos quedan como no verificados cuando no existe información suficiente. Un valor cero se conserva como cero, pero la aplicación no afirma que fuera comprobado si no hay constancia. La comparación de períodos solo calcula diferencias cuando los totales de ambos períodos están completos.</footer></section>`;
+    overlay=document.createElement('div');overlay.className='nutrition-quality-overlay';overlay.id='nutritionQualityOverlay';overlay.innerHTML=`<section class="nutrition-quality-dialog" role="dialog" aria-modal="true" aria-labelledby="nutritionQualityTitle" aria-describedby="nutritionQualityIntro"><header class="nutrition-quality-head"><div><h2 id="nutritionQualityTitle">Calidad, historial y exportación</h2><p id="nutritionQualityIntro">Revisá la procedencia de tus alimentos, detectá inconsistencias para revisión manual y compará períodos equivalentes. Las alertas son orientativas: no eliminan ni corrigen datos.</p></div><button type="button" id="nutritionQualityClose" class="nutrition-quality-close" aria-label="Cerrar informe">×</button></header><div class="nutrition-quality-filters"><label>Desde<input type="date" id="nutritionQualityFrom" value="${range.from}" required></label><label>Hasta<input type="date" id="nutritionQualityTo" value="${range.to}" required></label><label>Categoría<select id="nutritionQualityMealType"><option value="all">Todas las comidas</option><option value="breakfast">Desayuno</option><option value="media_manana">Media mañana</option><option value="pre">Pre entrenamiento</option><option value="post">Post entrenamiento</option><option value="lunch">Almuerzo</option><option value="snack">Merienda</option><option value="dinner">Cena</option><option value="colacion">Colación</option><option value="sleep">Antes de dormir</option><option value="other">Otra / sin categoría</option></select></label><button type="button" id="nutritionQualityReload" class="small-btn">Aplicar período</button></div><div class="nutrition-quality-toolbar"><button type="button" id="nutritionQualityOpenChangeHistory" class="small-btn">Historial de cambios</button><button type="button" id="nutritionQualityExportFoods" class="small-btn">Exportar alimentos CSV</button><button type="button" id="nutritionQualityExportHistory" class="small-btn">Exportar historial CSV</button><button type="button" id="nutritionQualityExportDaily" class="small-btn">Exportar resumen diario</button><button type="button" id="nutritionQualityExportAudit" class="small-btn">Exportar auditoría CSV</button></div><p id="nutritionQualityStatus" class="nutrition-quality-status" role="status" aria-live="polite">Preparando informe…</p><div id="nutritionQualityCounts" class="nutrition-quality-counts"></div><section class="nutrition-quality-audit"><header><h3>Auditoría orientativa de calidad nutricional</h3><p id="nutritionQualityAuditOverview" class="nutrition-quality-note"></p></header><div id="nutritionQualityAuditRows" class="nutrition-quality-audit-list"></div></section><section class="nutrition-quality-comparison"><h3>Comparación con el período anterior equivalente</h3><p id="nutritionQualityComparisonOverview" class="nutrition-quality-note"></p><div id="nutritionQualityComparison" class="nutrition-quality-comparison-grid"></div></section><section class="nutrition-quality-daily"><h3>Resumen diario</h3><p id="nutritionQualityDailyOverview" class="nutrition-quality-note"></p><div class="nutrition-quality-table-wrap"><table><thead><tr><th>Fecha</th><th>Estado</th><th>Registros</th><th>kcal</th><th>Proteínas</th><th>Carbohidratos</th><th>Grasas</th><th>Incompletos</th></tr></thead><tbody id="nutritionQualityDailyRows"></tbody></table></div></section><div class="nutrition-quality-list-head"><div><h3>Mis alimentos</h3><p>«Confirmé la etiqueta» registra tu revisión personal; no es una certificación independiente.</p></div></div><section class="nutrition-quality-workbench" aria-label="Filtros de calidad de alimentos"><label for="nutritionQualityFoodSearch">Buscar en mis alimentos<input type="search" id="nutritionQualityFoodSearch" maxlength="160" autocomplete="off" placeholder="Nombre, marca, procedencia o alerta…"></label><label for="nutritionQualityFoodFilter">Mostrar<select id="nutritionQualityFoodFilter"><option value="all">Todos</option><option value="needs_attention">Requieren atención</option><option value="incomplete">Datos incompletos</option><option value="unverified">Sin verificar</option><option value="verified">Verificados por vos</option><option value="with_alerts">Con alertas de revisión</option></select></label><label for="nutritionQualityFoodSort">Ordenar<select id="nutritionQualityFoodSort"><option value="priority">Priorizar revisión</option><option value="name">Nombre A–Z</option><option value="recent">Más recientes</option></select></label><p id="nutritionQualityFoodFilterSummary" class="nutrition-quality-note" role="status" aria-live="polite">Preparando alimentos…</p></section><div id="nutritionQualityFoods" class="nutrition-quality-food-list"></div><footer class="nutrition-quality-footer">Los registros antiguos quedan como no verificados cuando no existe información suficiente. Un valor cero se conserva como cero, pero la aplicación no afirma que fuera comprobado si no hay constancia. La comparación de períodos solo calcula diferencias cuando los totales de ambos períodos están completos.</footer></section>`;
     document.body.appendChild(overlay);bindModal();refresh();$('nutritionQualityClose').focus();
   }
   function install(){const historyButton=$('nutritionHistoryBtn');if(!historyButton||$('nutritionQualityOpen'))return;const button=document.createElement('button');button.type='button';button.id='nutritionQualityOpen';button.className='small-btn nutrition-history-btn nutrition-quality-open';button.textContent='🔎 Calidad y exportar';button.addEventListener('click',open);historyButton.insertAdjacentElement('afterend',button);}
-  window.AgendaNutritionQualityReports={csvCell,qualityLabel,statusCounts,historyRows,foodRows,isIsoDate,shiftIsoDate,defaultRange,validateDateRange,previousPeriodRange,dailySummary,dailyOverview,periodMetrics,comparePeriods,mealCategoryKey,filterHistoryByMealType,auditFood,qualityAudit,auditCsvRows,dailyCsvRows,open,load:(options)=>window.AgendaNutritionData?.loadNutritionQualityReport?.(options),rangeMatchesReport};
+  window.AgendaNutritionQualityReports={csvCell,qualityLabel,statusCounts,historyRows,foodRows,isIsoDate,shiftIsoDate,defaultRange,validateDateRange,previousPeriodRange,dailySummary,dailyOverview,periodMetrics,comparePeriods,mealCategoryKey,filterHistoryByMealType,auditFood,qualityAudit,filterQualityFoods,auditCsvRows,dailyCsvRows,verificationReadiness,verificationSnapshot,open,refresh,load:(options)=>window.AgendaNutritionData?.loadNutritionQualityReport?.(options),rangeMatchesReport};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

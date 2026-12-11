@@ -15,6 +15,7 @@
   function clean(v){return String(v??'').trim()}
   function normalize(v){return clean(v).toLocaleLowerCase('es-AR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ')}
   function safeNumber(v){if(v===null||v===undefined||clean(v)==='')return null;const n=Number(v);return Number.isFinite(n)?n:null}
+  function compareCodepoint(a,b){const x=String(a??''),y=String(b??'');return x<y?-1:x>y?1:0}
   function datePartsArgentina(date=new Date()){
     const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Cordoba',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
     const o=Object.fromEntries(parts.map(p=>[p.type,p.value]));return `${o.year}-${o.month}-${o.day}`;
@@ -66,7 +67,7 @@
 
   // E27: compara el plan propuesto con la lista persistida antes de escribir.
   // Solo usa campos funcionales; el orden de llegada del servidor no afecta la firma.
-  function normalizedSourceMeals(row){return unique(Array.isArray(row?.source_meals)?row.source_meals:[]).sort()}
+  function normalizedSourceMeals(row){return unique(Array.isArray(row?.source_meals)?row.source_meals:[]).sort(compareCodepoint)}
   function desiredShoppingSignature(rows){
     return JSON.stringify((Array.isArray(rows)?rows:[]).map(row=>({
       item_key:String(row.item_key||''),name:clean(row.name),brand:clean(row.brand),
@@ -85,6 +86,43 @@
       source:clean(row.source),source_meals:normalizedSourceMeals(row),checked:row.checked===true,active:row.active!==false,
       updated_at:clean(row.updated_at)
     })).sort((a,b)=>a.item_key.localeCompare(b.item_key,'es')||a.id.localeCompare(b.id,'es')));
+  }
+  // E61: canonical snapshots for the server-side transactional reconciler.
+  // This projection intentionally uses persisted values, not presentation labels.
+  function shoppingSyncExpectedSnapshot(rows){
+    return (Array.isArray(rows)?rows:[]).map(row=>{
+      const q=safeNumber(row?.quantity);
+      const known=row?.quantity_known!==false&&q!==null&&q>=0;
+      return {
+        id:String(row?.id||''), item_key:String(row?.item_key||''), name:clean(row?.name), brand:clean(row?.brand),
+        quantity_known:known, quantity:known?Math.round(q*1000)/1000:null,
+        unit:clean(row?.unit), preparation_state:clean(row?.preparation_state)||'unspecified',
+        category:clean(row?.category)||'Otros', source:clean(row?.source),
+        source_meals:normalizedSourceMeals(row), checked:row?.checked===true, active:row?.active!==false
+      };
+    }).sort((a,b)=>compareCodepoint(a.item_key,b.item_key)||compareCodepoint(a.id,b.id));
+  }
+  function shoppingSyncDesiredRows(rows){
+    const seen=new Set();
+    return (Array.isArray(rows)?rows:[]).map(row=>{
+      const q=safeNumber(row?.quantity);
+      const known=row?.quantity_known!==false&&q!==null&&q>=0;
+      const result={
+        item_key:clean(row?.item_key), name:clean(row?.name), brand:clean(row?.brand),
+        quantity_known:known, quantity:known?Math.round(q*1000)/1000:0,
+        unit:clean(row?.unit), preparation_state:clean(row?.preparation_state)||'unspecified',
+        category:clean(row?.category)||'Otros', source_meals:normalizedSourceMeals(row)
+      };
+      if(!result.item_key||seen.has(result.item_key))throw new Error('La propuesta contiene una clave de producto vacía o repetida.');
+      seen.add(result.item_key);
+      return result;
+    }).sort((a,b)=>compareCodepoint(a.item_key,b.item_key));
+  }
+  function makeShoppingSyncOperationKey(){
+    let token='';
+    try{token=window.crypto?.randomUUID?.()||''}catch(_){}
+    if(!token)token=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    return `e61-shopping-sync:${token}`;
   }
   function sameShoppingItemState(previous,item){
     if(!previous||previous.active===false)return false;
@@ -109,6 +147,81 @@
     const manualPreserved=old.filter(row=>row&&row.source==='manual'&&row.active!==false).length;
     return {added,reactivated,updated,unchanged,archive,keepPurchased,purchasedConflicts,unknown,manualPreserved,
       hasChanges:added.length+reactivated.length+updated.length+archive.length>0};
+  }
+
+  // E51: el Plan de cocina se incorpora en modo de suma segura. No reemplaza ni
+  // archiva lo que llegó desde el plan semanal; coincidencias existentes se muestran
+  // en la vista previa y se conservan tal cual para evitar sobrescribir cantidades.
+  function kitchenPreparation(value){
+    const prep=normalize(value||'unspecified');
+    if(['raw','crudo','cruda'].includes(prep))return 'raw';
+    if(['cooked','cocido','cocida'].includes(prep))return 'cooked';
+    if(['prepared','preparado','preparada'].includes(prep))return 'prepared';
+    return 'unspecified';
+  }
+  function kitchenBaseUnit(value){
+    const unit=canonicalUnit(value||'sin unidad');
+    if(unit==='g'||unit==='kg')return 'g';
+    if(unit==='ml'||unit==='l')return 'ml';
+    return unit;
+  }
+  function kitchenBaseQuantity(value,unit){
+    const quantity=safeNumber(value);if(quantity===null||quantity<0)return null;
+    const canonical=canonicalUnit(unit||'sin unidad');
+    const result=(canonical==='kg'||canonical==='l')?quantity*1000:quantity;
+    return Number.isFinite(result)?Math.round(result*1000)/1000:null;
+  }
+  function kitchenIdentityKey(row){
+    const pantry=window.AgendaNutritionPantry;const unit=canonicalUnit(row?.unit||'sin unidad');let dimension='unknown';
+    try{if(pantry&&typeof pantry.dimension==='function')dimension=String(pantry.dimension(unit)||'unknown')}catch(_){}
+    const unitIdentity=dimension==='mass'?'mass':dimension==='volume'?'volume':dimension==='unknown'||dimension.startsWith('custom:')?unit:dimension;
+    return JSON.stringify([normalize(row?.name),normalize(row?.brand),kitchenPreparation(row?.preparation_state||row?.preparation),unitIdentity]);
+  }
+  function sameKitchenShoppingItem(left,right){
+    if(normalize(left?.name)!==normalize(right?.name)||normalize(left?.brand)!==normalize(right?.brand))return false;
+    if(kitchenPreparation(left?.preparation_state||left?.preparation)!==kitchenPreparation(right?.preparation_state||right?.preparation))return false;
+    const a=canonicalUnit(left?.unit||'sin unidad'),b=canonicalUnit(right?.unit||'sin unidad');if(a===b)return true;
+    const pantry=window.AgendaNutritionPantry;if(!pantry||typeof pantry.dimension!=='function')return false;
+    try{const da=String(pantry.dimension(a)||'unknown'),db=String(pantry.dimension(b)||'unknown');return da===db&&da!=='unknown'&&!da.startsWith('custom:')}catch(_){return false}
+  }
+  function kitchenPlanToShoppingRows(plan){
+    const grouped=new Map();let omittedUnidentifiable=0;
+    const add=(raw,known)=>{
+      const name=clean(raw?.name);if(!name||name.length>240||/^(ingrediente sin nombre|ingredientes no registrados|ingrediente sin identificar)$/i.test(name)){omittedUnidentifiable++;return}
+      const originalUnit=canonicalUnit(clean(raw?.unit)||'sin unidad');const unit=kitchenBaseUnit(originalUnit);const quantity=known?kitchenBaseQuantity(raw?.quantity,originalUnit):0;
+      if(known&&(quantity===null||quantity<=0||quantity>1000000||!clean(raw?.unit))){omittedUnidentifiable++;return}
+      if(!unit||unit.length>32){omittedUnidentifiable++;return}
+      const brand=clean(raw?.brand);if(brand.length>160){omittedUnidentifiable++;return}
+      const prep=kitchenPreparation(raw?.preparation_state||raw?.preparation);
+      const row={name,brand,quantity:known?Math.round(quantity*1000)/1000:0,quantity_known:known,unit,preparation_state:prep,category:'Recetas',source:'generated',source_meals:unique([...(raw?.sourceRecipeIds||[]),raw?.recipeId].map(clean).filter(Boolean)),recipe_names:unique([...(raw?.sources||[]),raw?.recipeName].map(clean).filter(Boolean)),checked:false,active:true};
+      const key=kitchenIdentityKey(row);const previous=grouped.get(key);
+      if(!previous){grouped.set(key,row);return}
+      previous.source_meals=unique([...(previous.source_meals||[]),...(row.source_meals||[])]);
+      previous.recipe_names=unique([...(previous.recipe_names||[]),...(row.recipe_names||[])]);
+      // Si una receta tiene una cantidad desconocida para el mismo ingrediente,
+      // se conserva la incertidumbre del total en vez de sumar una estimación parcial.
+      if(!known||previous.quantity_known===false){previous.quantity_known=false;previous.quantity=0;}
+      else previous.quantity=Math.round((previous.quantity+row.quantity)*1000)/1000;
+      if(!previous.brand&&row.brand)previous.brand=row.brand;
+    };
+    for(const item of Array.isArray(plan?.shortages)?plan.shortages:[])add(item,true);
+    for(const item of Array.isArray(plan?.unknown)?plan.unknown:[])add(item,false);
+    const rows=[...grouped.values()].map(row=>({...row,item_key:generatedKey(row)})).sort((a,b)=>normalize(a.name).localeCompare(normalize(b.name),'es'));
+    return {rows,omittedUnidentifiable};
+  }
+  function buildKitchenShoppingPreview(existing,desired){
+    const old=Array.isArray(existing)?existing:[],next=Array.isArray(desired)?desired:[];
+    const added=[],matches=[],archivedMatches=[],used=new Set();
+    for(const item of next){
+      const candidates=old.filter(row=>row&&!used.has(String(row.id||row.item_key))&&sameKitchenShoppingItem(row,item));
+      candidates.sort((a,b)=>Number(a.active===false)-Number(b.active===false)||Number(String(a.item_key)!==String(item.item_key))-Number(String(b.item_key)!==String(item.item_key)));
+      const previous=candidates[0];
+      if(!previous){added.push(item);continue;}
+      used.add(String(previous.id||previous.item_key));
+      const match={previous,item,reason:previous.active===false?'archived':previous.source==='manual'?'manual':previous.checked===true?'purchased':'already-present'};
+      if(previous.active===false)archivedMatches.push(match);else matches.push(match);
+    }
+    return {added,matches,archivedMatches,updated:[],reactivated:[],archive:[],keepPurchased:[],purchasedConflicts:[],unknown:next.filter(row=>row.quantity_known===false),manualPreserved:old.filter(row=>row&&row.source==='manual'&&row.active!==false).length,hasChanges:added.length>0};
   }
 
   // E26: utilidades puras para que el progreso y los filtros usen la lista completa,
@@ -235,6 +348,7 @@
     const exportBtn=document.createElement('button');exportBtn.type='button';exportBtn.className='small-btn';exportBtn.textContent='Exportar CSV';exportBtn.title='Exporta los productos visibles después de aplicar los filtros.';exportBtn.addEventListener('click',exportShoppingCsv);
     const archiveToggle=document.createElement('button');archiveToggle.type='button';archiveToggle.className='small-btn nutrition-shopping-archive-toggle-e28';archiveToggle.textContent='Ver archivados (0)';archiveToggle.setAttribute('aria-expanded','false');archiveToggle.setAttribute('aria-controls','nutritionShoppingArchivePanel');archiveToggle.disabled=true;archiveToggle.addEventListener('click',()=>{if(shoppingProposal||shoppingBusy)return;const show=archivePanel.hidden;archivePanel.hidden=!show;archiveToggle.setAttribute('aria-expanded',String(show));if(show)archivePanel.querySelector('button:not([disabled])')?.focus()});
     tools.append(dateLabel,previous,next,generate,add,exportBtn,archiveToggle);
+    const sourceNote=document.createElement('p');sourceNote.className='nutrition-shopping-source-note-e51';sourceNote.hidden=true;sourceNote.setAttribute('role','note');
     const status=document.createElement('p');status.className='nutrition-week-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const review=document.createElement('section');review.className='nutrition-shopping-review-e27';review.hidden=true;review.setAttribute('role','region');review.setAttribute('aria-label','Revisión de cambios de la lista de compras');review.setAttribute('aria-live','polite');
     const reviewTitle=document.createElement('h3');reviewTitle.tabIndex=-1;reviewTitle.textContent='Revisar cambios antes de sincronizar';
@@ -265,29 +379,57 @@
     const list=document.createElement('div');list.className='nutrition-shopping-list';
     const archivePanel=document.createElement('section');archivePanel.id='nutritionShoppingArchivePanel';archivePanel.className='nutrition-shopping-archive-e28';archivePanel.hidden=true;archivePanel.setAttribute('aria-label','Productos archivados de esta semana');
     const archiveHeading=document.createElement('h3');archiveHeading.textContent='Productos archivados';const archiveIntro=document.createElement('p');archiveIntro.className='nutrition-shopping-archive-help-e28';archiveIntro.textContent='Estos productos se quitaron del plan, pero siguen guardados. Podés restaurar uno como pendiente de compra.';const archiveStatus=document.createElement('p');archiveStatus.className='nutrition-shopping-archive-status-e28';archiveStatus.setAttribute('role','status');archiveStatus.setAttribute('aria-live','polite');const archiveList=document.createElement('ul');archiveList.className='nutrition-shopping-archive-list-e28';archivePanel.append(archiveHeading,archiveIntro,archiveStatus,archiveList);
-    shell.body.append(tools,status,review,summary,filters,form,list,archivePanel);shell.date=date;shell.previous=previous;shell.next=next;shell.generate=generate;shell.add=add;shell.exportBtn=exportBtn;shell.archiveToggle=archiveToggle;shell.archivePanel=archivePanel;shell.archiveStatus=archiveStatus;shell.archiveList=archiveList;shell.status=status;shell.tools=tools;shell.review=review;shell.reviewSummary=reviewSummary;shell.reviewDetails=reviewDetails;shell.reviewPurchasedChoiceLabel=purchasedChoiceLabel;shell.reviewPurchasedChoice=purchasedChoice;shell.reviewTitle=reviewTitle;shell.reviewApply=applyReview;shell.reviewCancel=cancelReview;shell.summary=summary;shell.totalMetric=totalMetric;shell.pendingMetric=pendingMetric;shell.purchasedMetric=purchasedMetric;shell.progressText=progressText;shell.progress=progress;shell.progressFill=progressFill;shell.unknownNote=unknownNote;shell.filters=filters;shell.search=search;shell.statusFilter=statusFilter;shell.categoryFilter=categoryFilter;shell.form=form;shell.list=list;shell.allRows=[];shell.archivedRows=[];
+    shell.body.append(sourceNote,tools,status,review,summary,filters,form,list,archivePanel);shell.date=date;shell.previous=previous;shell.next=next;shell.generate=generate;shell.add=add;shell.exportBtn=exportBtn;shell.archiveToggle=archiveToggle;shell.archivePanel=archivePanel;shell.archiveStatus=archiveStatus;shell.archiveList=archiveList;shell.status=status;shell.sourceNote=sourceNote;shell.tools=tools;shell.review=review;shell.reviewSummary=reviewSummary;shell.reviewDetails=reviewDetails;shell.reviewPurchasedChoiceLabel=purchasedChoiceLabel;shell.reviewPurchasedChoice=purchasedChoice;shell.reviewTitle=reviewTitle;shell.reviewApply=applyReview;shell.reviewCancel=cancelReview;shell.summary=summary;shell.totalMetric=totalMetric;shell.pendingMetric=pendingMetric;shell.purchasedMetric=purchasedMetric;shell.progressText=progressText;shell.progress=progress;shell.progressFill=progressFill;shell.unknownNote=unknownNote;shell.filters=filters;shell.search=search;shell.statusFilter=statusFilter;shell.categoryFilter=categoryFilter;shell.form=form;shell.list=list;shell.allRows=[];shell.archivedRows=[];shell.sourceMode='weekly';shell.kitchenSource=null;
     search.addEventListener('input',()=>renderShoppingRows(shell.allRows,{updateOptions:false}));statusFilter.addEventListener('change',()=>renderShoppingRows(shell.allRows,{updateOptions:false}));categoryFilter.addEventListener('change',()=>renderShoppingRows(shell.allRows,{updateOptions:false}));
     return shell;
   }
   function normalizeWeek(value){if(!/^\d{4}-\d{2}-\d{2}$/.test(String(value||'')))return currentMonday();return mondayIso(value)}
   function changeWeek(delta){if(!shoppingModal||shoppingProposal||shoppingBusy)return;selectedWeek=isoAdd(selectedWeek,delta);selectedWeek=normalizeWeek(selectedWeek);shoppingModal.date.value=selectedWeek;loadShoppingRows()}
+  function normalizeKitchenContext(raw){
+    if(!raw||typeof raw!=='object')throw new Error('No se recibió un Plan de cocina válido. Volvé a calcular los faltantes.');
+    const owner=clean(raw.owner);if(!owner||owner!==currentUid())throw new Error('La cuenta activa no coincide con el Plan de cocina. No se abrió la lista.');
+    const recipeIds=unique(Array.isArray(raw.recipeIds)?raw.recipeIds.map(clean).filter(Boolean):[]);
+    if(!recipeIds.length||recipeIds.length>100)throw new Error('El Plan de cocina debe incluir entre 1 y 100 recetas.');
+    const plannedPortions={};const rawPortions=raw.plannedPortions&&typeof raw.plannedPortions==='object'?raw.plannedPortions:{};
+    for(const id of recipeIds){const value=safeNumber(rawPortions[id]);if(value===null||value<0.1||value>1000)throw new Error('Una receta tiene porciones inválidas. Volvé a calcular el Plan de cocina.');plannedPortions[id]=value;}
+    return {owner,recipeIds,plannedPortions};
+  }
+  function setShoppingSourceMode(shell,sourceMode,kitchenSource=null){
+    if(!shell)return;shell.sourceMode=sourceMode==='kitchen'?'kitchen':'weekly';shell.kitchenSource=shell.sourceMode==='kitchen'?kitchenSource:null;
+    const isKitchen=shell.sourceMode==='kitchen';
+    shell.generate.textContent=isKitchen?'Preparar vista previa de recetas':'Generar desde el plan';
+    shell.generate.title=isKitchen?'Preparar una propuesta de solo suma desde los faltantes recalculados del Plan de cocina':'Comparar la lista oficial con las comidas del plan semanal';
+    shell.sourceNote.hidden=!isKitchen;
+    shell.sourceNote.textContent=isKitchen?'Origen: Plan de cocina. Se agregarán solo productos nuevos. Los productos ya existentes (incluidos los manuales o comprados) y los archivados se conservarán sin cambios; no se archivarán productos del plan semanal. Confirmá después de revisar la propuesta.':'';
+    const subtitle=shell.dialog.querySelector('.nutrition-week-modal-heading p');
+    if(subtitle)subtitle.textContent=isKitchen?'Propuesta del Plan de cocina para la semana elegida. La lista solo se modifica tras revisar y confirmar; los productos existentes se conservan sin cambios.':'Lista sincronizada por cuenta y semana. Se genera desde el plan fechado de esa semana; cada semana conserva su propia lista y sus marcas de compra.';
+  }
   function openShopping(options={}){
     const requested=options&&typeof options==='object'?clean(options.week):'';
+    const wantsKitchen=!!(options&&typeof options==='object'&&options.kitchenSource);
+    const kitchenSource=wantsKitchen?normalizeKitchenContext(options.kitchenSource):null;
     let targetWeek=currentMonday();
     if(requested){if(!/^\d{4}-\d{2}-\d{2}$/.test(requested)||isoAdd(requested,0)!==requested||mondayIso(requested)!==requested)throw new Error('La semana solicitada para compras debe ser una fecha válida de lunes.');targetWeek=requested}
     if(shoppingModal){
-      if(requested&&selectedWeek!==targetWeek){if(shoppingProposal||shoppingBusy){setStatus(shoppingModal.status,'Hay una revisión de compras activa. Cancelala antes de cambiar a otra semana; no se modificó ninguna compra.','error');return false}selectedWeek=targetWeek;shoppingModal.date.value=selectedWeek;loadShoppingRows()}
+      const nextMode=wantsKitchen?'kitchen':'weekly';
+      const nextContextSignature=wantsKitchen?JSON.stringify(kitchenSource):'';
+      const currentContextSignature=shoppingModal.kitchenSource?JSON.stringify(shoppingModal.kitchenSource):'';
+      const weekWillChange=(!!requested||wantsKitchen)&&selectedWeek!==targetWeek;
+      const modeWillChange=shoppingModal.sourceMode!==nextMode||(wantsKitchen&&nextContextSignature!==currentContextSignature);
+      if((weekWillChange||modeWillChange)&&(shoppingProposal||shoppingBusy)){setStatus(shoppingModal.status,'Hay una revisión de compras activa. Cancelala antes de cambiar de origen o semana; no se modificó ninguna compra.','error');return false}
+      if(modeWillChange)setShoppingSourceMode(shoppingModal,nextMode,kitchenSource);
+      if(weekWillChange){selectedWeek=targetWeek;shoppingModal.date.value=selectedWeek;loadShoppingRows()}
       return true;
     }
-    shoppingTrigger=document.activeElement;shoppingModal=newShoppingModal(shoppingTrigger);selectedWeek=targetWeek;shoppingModal.date.value=selectedWeek;shoppingModal.date.addEventListener('change',()=>{if(shoppingProposal||shoppingBusy){shoppingModal.date.value=selectedWeek;return}selectedWeek=normalizeWeek(shoppingModal.date.value);shoppingModal.date.value=selectedWeek;loadShoppingRows()});openShell(shoppingModal);loadShoppingRows();return true;
+    shoppingTrigger=document.activeElement;shoppingModal=newShoppingModal(shoppingTrigger);selectedWeek=targetWeek;shoppingModal.date.value=selectedWeek;setShoppingSourceMode(shoppingModal,wantsKitchen?'kitchen':'weekly',kitchenSource);shoppingModal.date.addEventListener('change',()=>{if(shoppingProposal||shoppingBusy){shoppingModal.date.value=selectedWeek;return}selectedWeek=normalizeWeek(shoppingModal.date.value);shoppingModal.date.value=selectedWeek;loadShoppingRows()});openShell(shoppingModal);loadShoppingRows();return true;
   }
   function closeShopping(){shoppingRequest++;shoppingProposal=null;if(shoppingModal){unlockShoppingReview(shoppingModal);closeShell(shoppingModal);shoppingModal=null}}
   async function readShoppingRows(owner,week,includeInactive=false){const c=await client();assertOwner(owner);const rows=[];const page=250;for(let offset=0;offset<10000;offset+=page){let q=c.from('nutrition_shopping_items').select('*').eq('user_id',owner).eq('week_start',week);if(!includeInactive)q=q.eq('active',true);const res=await q.order('id',{ascending:true}).range(offset,offset+page-1);if(res.error)throw res.error;assertOwner(owner);const batch=Array.isArray(res.data)?res.data:[];rows.push(...batch);if(batch.length<page){return rows.sort((a,b)=>Number(!!a.checked)-Number(!!b.checked)||String(a.category||'').localeCompare(String(b.category||''),'es')||String(a.name||'').localeCompare(String(b.name||''),'es'))}}throw new Error('La lista supera el límite seguro de 10.000 registros. Exportá una copia y revisá la lista antes de continuar.')}
   async function loadShoppingRows(){
-    if(!shoppingModal)return;const owner=currentUid();const request=++shoppingRequest;const shell=shoppingModal;const week=selectedWeek;
+    if(!shoppingModal)return false;const owner=currentUid();const request=++shoppingRequest;const shell=shoppingModal;const week=selectedWeek;
     shell.date.value=week;shell.list.setAttribute('aria-busy','true');shell.list.replaceChildren();shell.summary.hidden=true;shell.filters.hidden=true;shell.archivedRows=[];renderArchivedShoppingRows(shell);setStatus(shell.status,'Cargando la lista sincronizada…');
-    try{if(!owner)throw new Error('Iniciá sesión para usar una lista compartida entre dispositivos.');const rows=await readShoppingRows(owner,week,true);assertOwner(owner);if(request!==shoppingRequest)return;shell.archivedRows=rows.filter(isArchivedGeneratedShoppingRow);renderArchivedShoppingRows(shell);const activeRows=rows.filter(x=>x&&x.active!==false);renderShoppingRows(activeRows);setStatus(shell.status,`Semana ${weekRange(week)} · ${activeRows.filter(x=>!x.checked).length} pendientes · ${activeRows.filter(x=>x.checked).length} comprados.${shell.archivedRows.length?` · ${shell.archivedRows.length} archivados recuperables`:''}`,'success')}
-    catch(error){if(request!==shoppingRequest)return;console.error('No se pudo cargar la lista de compras:',error);const msg=/nutrition_shopping_items|relation .* does not exist|could not find the table/i.test(error?.message||'')?'La lista compartida todavía no está instalada en Supabase. Ejecutá sql/17-nutrition-shopping-list.sql y volvé a abrirla.':`No se pudo cargar la lista: ${error?.message||'error desconocido'}. No se supone que la lista esté guardada si el servidor no la confirmó.`;setStatus(shell.status,msg,'error')}
+    try{if(!owner)throw new Error('Iniciá sesión para usar una lista compartida entre dispositivos.');const rows=await readShoppingRows(owner,week,true);assertOwner(owner);if(request!==shoppingRequest)return false;shell.archivedRows=rows.filter(isArchivedGeneratedShoppingRow);renderArchivedShoppingRows(shell);const activeRows=rows.filter(x=>x&&x.active!==false);renderShoppingRows(activeRows);setStatus(shell.status,`Semana ${weekRange(week)} · ${activeRows.filter(x=>!x.checked).length} pendientes · ${activeRows.filter(x=>x.checked).length} comprados.${shell.archivedRows.length?` · ${shell.archivedRows.length} archivados recuperables`:''}`,'success');return true}
+    catch(error){if(request!==shoppingRequest)return false;console.error('No se pudo cargar la lista de compras:',error);const msg=/nutrition_shopping_items|relation .* does not exist|could not find the table/i.test(error?.message||'')?'La lista compartida todavía no está instalada en Supabase. Ejecutá sql/17-nutrition-shopping-list.sql y volvé a abrirla.':`No se pudo cargar la lista: ${error?.message||'error desconocido'}. No se supone que la lista esté guardada si el servidor no la confirmó.`;setStatus(shell.status,msg,'error');return false}
     finally{if(request===shoppingRequest&&shoppingModal===shell){shell.list.removeAttribute('aria-busy')}}
   }
   function updateShoppingSummary(shell,rows){
@@ -387,21 +529,37 @@
     const restoredText=entry=>`${clean(entry.item.name)} — ${quantityLabel(entry.item)} (reactivado)`;
     const archivedText=row=>`${clean(row.name)} — ${quantityLabel(row)} (se archivará; no se elimina del historial)`;
     const boughtText=row=>`${clean(row.name)} — ya comprado; se conservará aunque haya salido del plan`;
-    const sections=[
+    const kitchenMatchText=entry=>{
+      const previous=entry.previous,item=entry.item;const existing=quantityLabel(previous);const wanted=quantityLabel(item);
+      const unitNote=canonicalUnit(previous.unit)!==canonicalUnit(item.unit)?` La lista usa ${unitLabel(previous.unit)} y la receta ${unitLabel(item.unit)}; comprobá la equivalencia.`:'';
+      const names=(item.recipe_names||[]).length?` Recetas: ${item.recipe_names.join(', ')}.`:'';
+      const reason=entry.reason==='manual'?'Ya existe como producto manual.':entry.reason==='purchased'?'Ya está marcado como comprado.':'Ya existe en la lista.';
+      return `${clean(item.name)}: ${reason} Cantidad actual: ${existing}; necesidad del Plan de cocina: ${wanted}. Se conservará sin cambios.${unitNote}${names}`;
+    };
+    const kitchenArchivedText=entry=>`${clean(entry.item.name)}: ya existe archivado (${quantityLabel(entry.previous)}). No se reactivará automáticamente; revisalo en «Ver archivados».`;
+    const sections=(proposal.mode==='kitchen' ? [
+      makeReviewSection('Se agregarán productos nuevos',diff.added,labelQty),
+      makeReviewSection('Ya existen y se conservarán sin cambios',diff.matches||[],kitchenMatchText),
+      makeReviewSection('Ya están archivados y no se reactivarán',diff.archivedMatches||[],kitchenArchivedText)
+    ] : [
       makeReviewSection('Se agregarán',diff.added,labelQty),
       makeReviewSection('Se reactivarán',diff.reactivated,restoredText),
       makeReviewSection('Se actualizarán',diff.updated,updatedText),
       makeReviewSection('Se archivarán pendientes que ya no están en el plan',diff.archive,archivedText),
       makeReviewSection('Comprados que se conservarán aunque ya no estén en el plan',diff.keepPurchased,boughtText)
-    ].filter(Boolean);
-    if(!sections.length){const p=document.createElement('p');p.className='nutrition-shopping-review-nochanges-e27';p.textContent='La lista actual ya coincide con el plan semanal. No hace falta guardar cambios.';blocks.push(p)}else blocks.push(...sections);
+    ]).filter(Boolean);
+    if(!sections.length){const p=document.createElement('p');p.className='nutrition-shopping-review-nochanges-e27';p.textContent=proposal.mode==='kitchen'?'No hay productos nuevos para agregar. La lista oficial permanece intacta.':'La lista actual ya coincide con el plan semanal. No hace falta guardar cambios.';blocks.push(p)}else blocks.push(...sections);
     if(diff.unknown.length){const warning=document.createElement('p');warning.className='nutrition-shopping-review-warning-e27';warning.textContent=`Atención: ${diff.unknown.length} producto${diff.unknown.length===1?' tiene':'s tienen'} cantidad o unidad no verificable. Se conservará la advertencia; no se inventará una cantidad.`;blocks.push(warning)}
     if(diff.purchasedConflicts.length){const warning=document.createElement('p');warning.className='nutrition-shopping-review-warning-e27';warning.textContent=`${diff.purchasedConflicts.length} producto${diff.purchasedConflicts.length===1?' ya comprado cambia':'s ya comprados cambian'} de cantidad según el plan nuevo. Por defecto se conservan las cantidades que registraste como compradas.`;blocks.push(warning)}
     if(diff.manualPreserved){const note=document.createElement('p');note.className='nutrition-shopping-review-note-e27';note.textContent=`Se conservarán ${diff.manualPreserved} producto${diff.manualPreserved===1?' manual':'s manuales'} que agregaste por tu cuenta.`;blocks.push(note)}
+    if(proposal.mode==='kitchen'&&proposal.omittedUnidentifiable){const warning=document.createElement('p');warning.className='nutrition-shopping-review-warning-e27';warning.textContent=`Hay ${proposal.omittedUnidentifiable} ingrediente${proposal.omittedUnidentifiable===1?'':'s'} sin nombre/cantidad suficiente que no se puede transferir de forma segura. Corregí esos datos en la receta y recalculá el Plan de cocina.`;blocks.push(warning)}
+    if(proposal.mode==='kitchen'){const note=document.createElement('p');note.className='nutrition-shopping-review-note-e27';note.textContent='Modo de suma segura: solo se insertarán productos que no existan. No se actualizarán cantidades existentes ni se archivará ningún producto de la lista semanal. Los ingredientes sin cantidad fiable se guardan como «cantidad no definida» para que los completes manualmente.';blocks.push(note)}
     shell.reviewDetails.replaceChildren(...blocks);
-    shell.reviewSummary.textContent=`${diff.added.length} nuevos · ${diff.reactivated.length} reactivados · ${diff.updated.length} actualizaciones · ${diff.archive.length} pendientes a archivar · ${diff.purchasedConflicts.length} cantidades compradas para revisar.`;
-    shell.reviewPurchasedChoiceLabel.hidden=diff.purchasedConflicts.length===0;shell.reviewPurchasedChoice.checked=false;
-    shell.reviewApply.disabled=false;shell.reviewApply.textContent=diff.hasChanges?'Aplicar cambios':'Cerrar revisión';shell.reviewCancel.disabled=false;
+    shell.reviewSummary.textContent=proposal.mode==='kitchen'
+      ?`${diff.added.length} productos nuevos · ${(diff.matches||[]).length} ya existentes preservados · ${(diff.archivedMatches||[]).length} archivados preservados · ${diff.unknown.length} cantidades por definir.`
+      :`${diff.added.length} nuevos · ${diff.reactivated.length} reactivados · ${diff.updated.length} actualizaciones · ${diff.archive.length} pendientes a archivar · ${diff.purchasedConflicts.length} cantidades compradas para revisar.`;
+    shell.reviewPurchasedChoiceLabel.hidden=proposal.mode==='kitchen'||diff.purchasedConflicts.length===0;shell.reviewPurchasedChoice.checked=false;
+    shell.reviewApply.disabled=false;shell.reviewApply.textContent=diff.hasChanges?(proposal.mode==='kitchen'?`Agregar ${diff.added.length} productos nuevos`:'Aplicar cambios'):'Cerrar revisión';shell.reviewCancel.disabled=false;
     shell.review.hidden=false;lockShoppingReview(shell,true);setStatus(shell.status,'Revisá la propuesta. Todavía no se guardó ningún cambio en tu lista.','info');shell.reviewTitle.focus({preventScroll:true});
   }
   async function prepareShoppingProposal(owner,week){
@@ -420,40 +578,147 @@
     const existing=await readShoppingRows(owner,week,true);assertOwner(owner);const diff=buildShoppingPreview(existing,grouped);
     return {owner,week,originalGrouped,grouped,existing,pantryCovered,pantryUnavailable,diff,desiredSignature:desiredShoppingSignature(grouped),existingSignature:existingShoppingSignature(existing)};
   }
+  async function prepareKitchenShoppingProposal(owner,week,rawSource){
+    assertOwner(owner);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(week))||mondayIso(week)!==week)throw new Error('La semana de compras debe comenzar un lunes.');
+    const source=normalizeKitchenContext(rawSource);if(source.owner!==owner)throw new Error('La cuenta del Plan de cocina no coincide con la cuenta activa.');
+    const kitchenApi=window.AgendaNutritionKitchenPlannerE48;
+    if(!kitchenApi||typeof kitchenApi.buildShoppingSource!=='function')throw new Error('El Plan de cocina no está disponible en esta carga. Recargá la aplicación.');
+    const fresh=await kitchenApi.buildShoppingSource(owner,source.recipeIds,source.plannedPortions);assertOwner(owner);
+    const plan=fresh?.plan;if(!plan||!Array.isArray(plan.shortages)||!Array.isArray(plan.unknown))throw new Error('El Plan de cocina no devolvió una propuesta válida. No se modificó la lista.');
+    const converted=kitchenPlanToShoppingRows(plan);
+    if(!converted.rows.length&&converted.omittedUnidentifiable)throw new Error('No hay ingredientes identificados que se puedan enviar. Revisá los nombres, unidades y cantidades de las recetas. No se modificó la lista.');
+    const existing=await readShoppingRows(owner,week,true);assertOwner(owner);
+    const diff=buildKitchenShoppingPreview(existing,converted.rows);diff.omittedUnidentifiable=converted.omittedUnidentifiable;
+    return {mode:'kitchen',owner,week,kitchenSource:source,kitchenSignature:fresh.signature,plan,existing,incoming:converted.rows,grouped:converted.rows,diff,
+      desiredSignature:desiredShoppingSignature(converted.rows),existingSignature:existingShoppingSignature(existing),omittedUnidentifiable:converted.omittedUnidentifiable,
+      pantryUnavailable:false,pantryCovered:Number(plan.coveredCount)||0};
+  }
   async function generateShoppingList(){
     if(shoppingBusy||shoppingProposal||!shoppingModal)return;const owner=currentUid();if(!owner){setStatus(shoppingModal.status,'Iniciá sesión para generar una lista por cuenta.','error');return}
     const shell=shoppingModal,week=selectedWeek;shoppingBusy=true;shell.generate.disabled=true;shell.add.disabled=true;shell.date.disabled=true;shell.previous.disabled=true;shell.next.disabled=true;shell.exportBtn.disabled=true;setStatus(shell.status,'Preparando una vista previa del plan y de los cambios…');
-    try{const proposal=await prepareShoppingProposal(owner,week);assertOwner(owner);if(shoppingModal!==shell||selectedWeek!==week)return;shell.generate.disabled=false;shell.add.disabled=false;shell.date.disabled=false;shell.previous.disabled=false;shell.next.disabled=false;shell.exportBtn.disabled=false;presentShoppingPreview(proposal)}
+    try{const proposal=shell.sourceMode==='kitchen'?await prepareKitchenShoppingProposal(owner,week,shell.kitchenSource):await prepareShoppingProposal(owner,week);assertOwner(owner);if(shoppingModal!==shell||selectedWeek!==week||currentUid()!==owner)return;shell.generate.disabled=false;shell.add.disabled=false;shell.date.disabled=false;shell.previous.disabled=false;shell.next.disabled=false;shell.exportBtn.disabled=false;presentShoppingPreview(proposal)}
     catch(error){console.error('No se pudo preparar la revisión de compras:',error);if(shoppingModal===shell)setStatus(shell.status,`No se pudo preparar la vista previa: ${error?.message||'error desconocido'}. No se modificó la lista.`, 'error')}
     finally{shoppingBusy=false;if(shoppingModal===shell&&!shoppingProposal){shell.generate.disabled=false;shell.add.disabled=false;shell.date.disabled=false;shell.previous.disabled=false;shell.next.disabled=false;shell.exportBtn.disabled=false}}
+  }
+  async function confirmKitchenShoppingProposal(proposal,shell){
+    const owner=proposal.owner,week=proposal.week;
+    if(!proposal.diff.hasChanges){
+      const present=(proposal.diff.matches||[]).length,archived=(proposal.diff.archivedMatches||[]).length;
+      clearShoppingPreview();
+      setStatus(shell.status,`No se agregó ningún producto nuevo. ${present} ya existente${present===1?' se conservó':'s se conservaron'} sin cambios${archived?`; ${archived} archivado${archived===1?' permanece':'s permanecen'} archivados`:''}. No se escribió en la lista.`, 'info');
+      return;
+    }
+    shoppingBusy=true;shell.reviewApply.disabled=true;shell.reviewCancel.disabled=true;shell.reviewApply.textContent='Verificando…';
+    setStatus(shell.status,'Volviendo a consultar recetas, despensa y lista actual antes de insertar productos nuevos…','info');
+    try{
+      const fresh=await prepareKitchenShoppingProposal(owner,week,proposal.kitchenSource);assertOwner(owner);
+      if(shoppingModal!==shell||selectedWeek!==week||currentUid()!==owner)throw new Error('La cuenta o la semana cambió. No se aplicó la propuesta.');
+      if(fresh.kitchenSignature!==proposal.kitchenSignature||fresh.desiredSignature!==proposal.desiredSignature||fresh.existingSignature!==proposal.existingSignature){
+        clearShoppingPreview();await loadShoppingRows();setStatus(shell.status,'Las recetas, la despensa o la lista cambiaron mientras revisabas. No se agregó ningún producto; generá una vista previa nueva.','error');return;
+      }
+      const newRows=proposal.diff.added.map(item=>{
+        const {recipe_names,...row}=item;
+        return {...row,user_id:owner,week_start:week,updated_at:new Date().toISOString(),checked:false,active:true,source:'generated'};
+      });
+      const c=await client();assertOwner(owner);
+      if(newRows.length){
+        // INSERT, nunca UPSERT: una escritura concurrente no puede sobrescribir una
+        // cantidad existente; la restricción única convierte la carrera en error seguro.
+        const {error}=await c.from('nutrition_shopping_items').insert(newRows).select('id');if(error)throw error;assertOwner(owner);
+      }
+      const kept=(proposal.diff.matches||[]).length+(proposal.diff.archivedMatches||[]).length;
+      const omitted=Number(proposal.omittedUnidentifiable)||0;
+      clearShoppingPreview();await loadShoppingRows();
+      if(shoppingModal===shell)setStatus(shell.status,`Plan de cocina revisado: ${newRows.length} producto${newRows.length===1?' nuevo':'s nuevos'} agregado${newRows.length===1?'':'s'}; ${kept} coincidencia${kept===1?' existente':'s existentes'} preservada${kept===1?'':'s'} sin cambios${omitted?`; ${omitted} ingrediente${omitted===1?' no se pudo':'s no se pudieron'} transferir porque no tenía un nombre o una cantidad utilizable`:''}. No se modificaron ni archivaron otros productos.`,omitted?'warning':'success');
+    }catch(error){
+      console.error('No se pudo agregar el Plan de cocina a la lista oficial:',error);
+      if(shoppingModal===shell){clearShoppingPreview();try{await loadShoppingRows()}catch(_){}setStatus(shell.status,`No se pudo aplicar el Plan de cocina: ${error?.message||'error desconocido'}. No se sobrescribieron productos existentes; se recargó la lista para verificar su estado.`, 'error')}
+    }finally{
+      shoppingBusy=false;
+      if(shoppingModal===shell&&!shoppingProposal){shell.generate.disabled=false;shell.add.disabled=false;shell.date.disabled=false;shell.previous.disabled=false;shell.next.disabled=false;shell.exportBtn.disabled=false}
+    }
   }
   async function confirmShoppingProposal(){
     if(shoppingBusy||!shoppingProposal||!shoppingModal)return;const proposal=shoppingProposal,shell=shoppingModal;const owner=proposal.owner,week=proposal.week;
     if(currentUid()!==owner||selectedWeek!==week){clearShoppingPreview();setStatus(shell.status,'La cuenta o la semana cambió. No se aplicó la propuesta; generá una revisión nueva.','error');return}
+    if(proposal.mode==='kitchen')return confirmKitchenShoppingProposal(proposal,shell);
     if(!proposal.diff.hasChanges){clearShoppingPreview();setStatus(shell.status,'La lista ya coincide con el plan semanal. No se modificó ningún dato.','success');return}
     shoppingBusy=true;shell.reviewApply.disabled=true;shell.reviewCancel.disabled=true;shell.reviewApply.textContent='Verificando…';setStatus(shell.status,'Verificando que el plan y la lista no hayan cambiado desde la revisión…','info');
     try{
-      const fresh=await prepareShoppingProposal(owner,week);assertOwner(owner);
-      if(fresh.desiredSignature!==proposal.desiredSignature||fresh.existingSignature!==proposal.existingSignature){clearShoppingPreview();await loadShoppingRows();setStatus(shell.status,'El plan o la lista cambió mientras revisabas. No se aplicó esta propuesta. Revisá los datos actualizados y generá una vista previa nueva.','error');return}
-      const existing=proposal.existing,grouped=proposal.grouped,byKey=new Map(existing.map(row=>[String(row.item_key),row]));
-      const updatePurchased=!!shell.reviewPurchasedChoice.checked;const newRows=[],updates=[];let preservedBought=0;
-      for(const item of grouped){
-        const previous=byKey.get(String(item.item_key));const payload={...item,user_id:owner,week_start:week,active:true,updated_at:new Date().toISOString()};delete payload.checked;
-        if(previous){
-          if(previous.source==='generated'&&previous.checked===true&&!sameKnownQuantity(previous,item)&&!updatePurchased){preservedBought++;continue}
-          if(previous.active===true&&sameShoppingItemState(previous,item))continue;
-          updates.push({id:previous.id,payload});
-        }else newRows.push({...payload,checked:false});
+      // On the first attempt, re-fetch the plan, pantry and list. After an
+      // ambiguous network outcome, reuse the exact same operation key/payload;
+      // the server ledger will replay a committed result or atomically apply it.
+      const retrying=proposal.operationAttempted===true;
+      if(!retrying){
+        const fresh=await prepareShoppingProposal(owner,week);assertOwner(owner);
+        if(fresh.desiredSignature!==proposal.desiredSignature||fresh.existingSignature!==proposal.existingSignature){clearShoppingPreview();await loadShoppingRows();setStatus(shell.status,'El plan o la lista cambió mientras revisabas. No se aplicó esta propuesta. Revisá los datos actualizados y generá una vista previa nueva.','error');return}
       }
+      if(!proposal.operationKey){
+        proposal.operationKey=makeShoppingSyncOperationKey();
+        proposal.operationUpdatePurchased=!!shell.reviewPurchasedChoice.checked;
+        proposal.atomicExpectedRows=shoppingSyncExpectedSnapshot(proposal.existing);
+        proposal.atomicDesiredRows=shoppingSyncDesiredRows(proposal.grouped);
+      }
+      // Freeze the user's choice and the payload across a retry. Reusing a key
+      // with different parameters is rejected by the server.
+      const updatePurchased=proposal.operationUpdatePurchased===true;
+      shell.reviewPurchasedChoice.disabled=true;
+      proposal.operationAttempted=true;
       const c=await client();assertOwner(owner);
-      if(newRows.length){const {error}=await c.from('nutrition_shopping_items').upsert(newRows,{onConflict:'user_id,week_start,item_key'});if(error)throw error;assertOwner(owner)}
-      let updatedCount=0;
-      for(const item of updates){assertOwner(owner);const {error}=await c.from('nutrition_shopping_items').update(item.payload).eq('id',String(item.id)).eq('user_id',owner).eq('week_start',week).select('id').single();if(error)throw error;assertOwner(owner);updatedCount++}
-      const desiredKeys=new Set(grouped.map(row=>String(row.item_key)));let archived=0;
-      for(const row of existing){if(row.source==='generated'&&row.checked!==true&&row.active!==false&&!desiredKeys.has(String(row.item_key))){assertOwner(owner);const {error}=await c.from('nutrition_shopping_items').update({active:false,updated_at:new Date().toISOString()}).eq('id',String(row.id)).eq('user_id',owner).eq('week_start',week).eq('checked',false).eq('active',true);if(error)throw error;assertOwner(owner);archived++}}
-      clearShoppingPreview();await loadShoppingRows();
-      if(shoppingModal===shell){const updatedBought=updatePurchased?proposal.diff.purchasedConflicts.length-preservedBought:0;setStatus(shell.status,`Lista actualizada tras revisión: ${newRows.length} productos nuevos, ${updatedCount} actualizados${archived?`, ${archived} pendientes archivados`:''}${preservedBought?`, ${preservedBought} cantidad${preservedBought===1?' comprada conservada':'es compradas conservadas'}`:''}${updatedBought?`, ${updatedBought} cantidad${updatedBought===1?' comprada actualizada':'es compradas actualizadas'}`:''}${proposal.pantryCovered?`. La despensa cubría ${proposal.pantryCovered} producto${proposal.pantryCovered===1?'':'s'} completo${proposal.pantryCovered===1?'':'s'}`:''}${proposal.pantryUnavailable?'. Aviso: la despensa no está instalada; se generó la lista completa sin descontar existencias (ejecutá sql/23-nutrition-pantry.sql).':'. Los productos manuales se conservaron.'}` ,proposal.pantryUnavailable?'info':'success')}
-    }catch(error){console.error('No se pudieron aplicar los cambios de la lista:',error);if(shoppingModal===shell){clearShoppingPreview();try{await loadShoppingRows()}catch(_){}setStatus(shell.status,`No se pudo completar la sincronización: ${error?.message||'error desconocido'}. Algunos cambios previos podrían haberse confirmado; la lista se recargó para mostrar el estado del servidor.`, 'error')}}
+      const response=await c.rpc('nutrition_apply_weekly_shopping_sync_e61',{
+        p_week_start:week,
+        p_operation_key:proposal.operationKey,
+        p_expected_rows:proposal.atomicExpectedRows,
+        p_desired_rows:proposal.atomicDesiredRows,
+        p_update_purchased:updatePurchased
+      });
+      if(response?.error){
+        if(response.error.code==='40001'||/lista de compras cambió desde la vista previa/i.test(String(response.error.message||''))){
+          clearShoppingPreview();await loadShoppingRows();setStatus(shell.status,'La lista cambió o la confirmación quedó desactualizada. La transacción no aplicó cambios parciales; generá una vista previa nueva.','error');return;
+        }
+        throw response.error;
+      }
+      assertOwner(owner);
+      const result=Array.isArray(response?.data)?response.data[0]:response?.data;
+      if(!result||result.ok!==true)throw new Error('El servidor no devolvió un resultado confirmado. Conservé la clave para resolverlo sin duplicar cambios.');
+      clearShoppingPreview();const refreshed=await loadShoppingRows();
+      if(!refreshed){
+        if(shoppingModal===shell)setStatus(shell.status,'La sincronización se confirmó en el servidor, pero no se pudo recargar la lista en esta vista. No vuelvas a aplicar la propuesta antigua; reabrí la lista o actualizá la pantalla para consultar el estado confirmado.','warning');
+        return;
+      }
+      if(shoppingModal===shell){
+        const replay=!!result.replayed;
+        const added=Number(result.added_count)||0,updated=Number(result.updated_count)||0,reactivated=Number(result.reactivated_count)||0,archived=Number(result.archived_count)||0;
+        const preservedPurchased=Number(result.preserved_purchased_count)||0;
+        const unchanged=Number(result.unchanged_count)||0;
+        setStatus(shell.status,replay
+          ?`La operación ya estaba confirmada por el servidor; no se duplicaron cambios. Lista recargada (${added} altas, ${updated} actualizaciones y ${archived} archivados en la operación original).`
+          :`Sincronización confirmada en una transacción: ${added} altas, ${updated} actualizaciones, ${reactivated} reactivados y ${archived} archivados. ${preservedPurchased} productos ya comprados conservaron su cantidad; ${unchanged} sin cambios. Los productos manuales se conservaron.`,replay?'info':'success');
+      }
+    }catch(error){
+      console.error('No se pudieron aplicar los cambios de la lista:',error);
+      if(shoppingModal===shell){
+        const code=String(error?.code||'');
+        const message=String(error?.message||'error desconocido');
+        const nonRetryable=['22023','28000','42501','23505','42883','PGRST202','PGRST204'].includes(code)
+          || /could not find the function|function .* does not exist|permission denied|no existe la funcion|no existe la función|clave de operación ya se usó/i.test(message);
+        if(proposal.operationAttempted&&!nonRetryable){
+          // Keep the same preview, operation key and frozen checkbox choice. A
+          // retry invokes the idempotency ledger before comparing stale rows.
+          shoppingProposal=proposal;
+          shell.review.hidden=false;shell.reviewApply.disabled=false;shell.reviewCancel.disabled=false;
+          shell.reviewApply.textContent='Reintentar / comprobar resultado';
+          shell.reviewPurchasedChoice.disabled=true;
+          setStatus(shell.status,`No se pudo confirmar la respuesta del servidor (${message}). La lista se aplica mediante una transacción y conservé la misma clave de operación. Podés reintentar para recuperar el resultado sin duplicar cambios o cancelar y recargar la lista.`, 'error');
+        }else{
+          clearShoppingPreview();try{await loadShoppingRows()}catch(_){}
+          const setup=/PGRST202|could not find the function|function .* does not exist/i.test(`${code} ${message}`)
+            ?' Falta instalar sql/40-nutrition-shopping-sync-transaction-e61.sql y verificarlo con sql/41-nutrition-shopping-sync-transaction-postcheck-e61.sql.' : '';
+          setStatus(shell.status,`No se aplicó la propuesta: ${message}.${setup} La lista se recargó desde el servidor.`, 'error');
+        }
+      }
+    }
     finally{shoppingBusy=false;if(shoppingModal===shell&&!shoppingProposal){shell.generate.disabled=false;shell.add.disabled=false;shell.date.disabled=false;shell.previous.disabled=false;shell.next.disabled=false;shell.exportBtn.disabled=false}}
   }
   function exportShoppingCsv(){if(!shoppingModal||shoppingProposal||shoppingBusy)return;const rows=[...shoppingModal.list.querySelectorAll('.nutrition-shopping-row')];if(!rows.length){setStatus(shoppingModal.status,'No hay productos en la lista para exportar.','info');return}const lines=[['Categoría','Producto','Marca','Cantidad','Unidad','Preparación','Comprado']];for(const li of rows){const d=li.dataset;const check=li.querySelector('input[type="checkbox"]');lines.push([d.category||'Otros',d.name||'',d.brand||'',d.quantity||'',d.unit||'',d.preparation||'',check?.checked?'Sí':'No'])}const csv='\uFEFF'+lines.map(r=>r.map(csvCell).join(';')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`agenda-fich-compras-${selectedWeek}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);setStatus(shoppingModal.status,`CSV preparado para descargar con ${rows.length} producto${rows.length===1?'':'s'} visibles según los filtros actuales.`,'success')}
@@ -467,7 +732,7 @@
       window.__agendaNutritionPlannerAuthBound=true;
       window.sb.auth.onAuthStateChange(()=>setTimeout(()=>{
         if(plannerModal){plannerRequest++;plannerBusy=false;plannerModal.grid.replaceChildren();setStatus(plannerModal.status,'La sesión cambió; verificando la cuenta activa…');loadPlanner(plannerModal.body)}
-        if(shoppingModal){clearShoppingPreview();shoppingRequest++;selectedWeek=currentMonday();shoppingModal.date.value=selectedWeek;shoppingModal.list.replaceChildren();setStatus(shoppingModal.status,'La sesión cambió; verificando la lista de la cuenta activa…');loadShoppingRows()}
+        if(shoppingModal){clearShoppingPreview();if(shoppingModal.kitchenSource&&shoppingModal.kitchenSource.owner!==currentUid())setShoppingSourceMode(shoppingModal,'weekly',null);shoppingRequest++;selectedWeek=currentMonday();shoppingModal.date.value=selectedWeek;shoppingModal.list.replaceChildren();setStatus(shoppingModal.status,'La sesión cambió; verificando la lista de la cuenta activa…');loadShoppingRows()}
       },0));
     }
   }
@@ -529,6 +794,8 @@
     };
   }
   async function getShoppingListSignature(owner,week){assertOwner(owner);if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(week))||mondayIso(week)!==week)throw new Error('La semana de compras debe comenzar un lunes.');const rows=await readShoppingRows(owner,week,true);assertOwner(owner);return existingShoppingSignature(rows)}
-  window.AgendaNutritionPlanner={aggregateItems,sameKnownQuantity,findPurchasedQuantityConflicts,buildShoppingPreview,sameShoppingItemState,desiredShoppingSignature,existingShoppingSignature,summarizeShoppingRows,filterShoppingRows,isKnownShoppingQuantity,isArchivedGeneratedShoppingRow,canEditManualShoppingItem,mondayIso,isoAdd,csvCell,generatedKey,canonicalUnit,weekRange,loadPlan:async()=>{const uid=currentUid();if(!uid)throw new Error('Iniciá sesión.');return fetchPlan(uid)},previewPlanShoppingImpact,getShoppingListSignature,openPlanner,openShopping};
+  window.AgendaNutritionPlanner={aggregateItems,sameKnownQuantity,findPurchasedQuantityConflicts,buildShoppingPreview,sameShoppingItemState,desiredShoppingSignature,existingShoppingSignature,shoppingSyncExpectedSnapshot,shoppingSyncDesiredRows,makeShoppingSyncOperationKey,summarizeShoppingRows,filterShoppingRows,isKnownShoppingQuantity,isArchivedGeneratedShoppingRow,canEditManualShoppingItem,mondayIso,isoAdd,csvCell,generatedKey,canonicalUnit,weekRange,
+    kitchenPlanToShoppingRows,buildKitchenShoppingPreview,sameKitchenShoppingItem,
+    loadPlan:async()=>{const uid=currentUid();if(!uid)throw new Error('Iniciá sesión.');return fetchPlan(uid)},previewPlanShoppingImpact,getShoppingListSignature,openPlanner,openShopping};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

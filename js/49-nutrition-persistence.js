@@ -279,6 +279,21 @@
     return Array.isArray(data)?data.map(row=>toFood(row,'user')):[];
   }
 
+  // E55: load one account-owned food by its database ID instead of relying on the
+  // latest-300 list. Both the query and the post-await check are scoped to the active user.
+  async function loadUserFoodById(userFoodId){
+    const uid=currentUserId();
+    if(!uid||!userFoodId)throw new Error('Iniciá sesión y elegí un alimento propio válido.');
+    const c=await client();
+    assertSameUser(uid);
+    const {data,error}=await c.from('user_foods')
+      .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
+      .eq('id',String(userFoodId)).eq('user_id',uid).maybeSingle();
+    if(error)throw error;
+    assertSameUser(uid);
+    return data?toFood(data,'user'):null;
+  }
+
   async function saveUserFood(food){
     const uid=currentUserId();
     if(!uid||!food)return {ok:false,skipped:true};
@@ -815,21 +830,210 @@
     return {userId:uid,foods,history,historyRange:{from:dateFrom||null,to:dateTo||null},loadedAt:new Date().toISOString()};
   }
 
-  async function markUserFoodVerified(userFoodId){
+  async function markUserFoodVerified(userFoodId, options={}){
     const uid=currentUserId();
     if(!uid||!userFoodId)throw new Error('No se pudo identificar el alimento propio.');
+    const expected=options&&options.expectedSnapshot;
+    if(!expected||typeof expected!=='object')throw new Error('La revisión no contiene la instantánea que viste. Actualizá el informe y volvé a revisar el alimento.');
     const c=await client();assertSameUser(uid);
-    const {data:before,error:readError}=await c.from('user_foods').select('id,user_id,nutrition_missing_fields').eq('id',String(userFoodId)).eq('user_id',uid).maybeSingle();
+    const columns='id,user_id,updated_at,name,brand,source,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g';
+    const {data:before,error:readError}=await c.from('user_foods').select(columns).eq('id',String(userFoodId)).eq('user_id',uid).maybeSingle();
     if(readError)throw readError;
-    if(!before)throw new Error('No se encontró el alimento dentro de tu cuenta.');
-    const missing=Array.isArray(before.nutrition_missing_fields)?before.nutrition_missing_fields.filter(Boolean):[];
-    if(missing.length)throw new Error(`Antes de confirmar la etiqueta, completá estos nutrientes: ${missing.join(', ')}.`);
+    assertSameUser(uid);
+    if(!before)throw new Error('No se encontró el alimento dentro de tu cuenta. Actualizá el informe.');
+    if(!before.updated_at||!expected.updated_at||String(before.updated_at)!==String(expected.updated_at)){
+      throw new Error('El alimento cambió desde que abriste el informe. Recargá el informe y revisá los valores actuales antes de confirmar.');
+    }
+    const textFields=['name','brand','source','data_source_label','data_source_url','nutrition_quality_status'];
+    for(const field of textFields){
+      if(String(before[field]??'').trim()!==String(expected[field]??'').trim())throw new Error('El alimento cambió mientras lo revisabas. Recargá el informe y comprobá de nuevo los datos.');
+    }
+    const numericFields=['calories_per_100g','protein_per_100g','carbs_per_100g','fat_per_100g','fiber_per_100g'];
+    for(const field of numericFields){
+      const actual=before[field]===null||before[field]===undefined||String(before[field]).trim()===''?null:Number(before[field]);
+      const seen=expected[field]===null||expected[field]===undefined||String(expected[field]).trim()===''?null:Number(expected[field]);
+      if(actual!==seen)throw new Error('Los valores nutricionales cambiaron desde que abriste el informe. Recargá y revisá la ficha actualizada.');
+    }
+    const missing=Array.isArray(before.nutrition_missing_fields)?before.nutrition_missing_fields.map(value=>String(value||'').trim()).filter(Boolean).sort():[];
+    const expectedMissing=Array.isArray(expected.nutrition_missing_fields)?expected.nutrition_missing_fields.map(value=>String(value||'').trim()).filter(Boolean).sort():[];
+    if(JSON.stringify(missing)!==JSON.stringify(expectedMissing))throw new Error('La lista de nutrientes faltantes cambió durante la revisión. Recargá el informe.');
+    if(missing.length)throw new Error(`Antes de confirmar la etiqueta, completá o revisá estos nutrientes: ${missing.join(', ')}.`);
+    const metricLabels={calories_per_100g:'calorías',protein_per_100g:'proteínas',carbs_per_100g:'carbohidratos',fat_per_100g:'grasas',fiber_per_100g:'fibra'};
+    for(const field of numericFields){
+      const raw=before[field];
+      if(raw===null||raw===undefined||String(raw).trim()==='')throw new Error(`Antes de confirmar la etiqueta, completá ${metricLabels[field]} por 100 g o registrá correctamente que el dato no está disponible.`);
+      const value=Number(raw);
+      if(!Number.isFinite(value)||value<0)throw new Error(`El valor de ${metricLabels[field]} por 100 g no es válido. Corregilo antes de confirmar la etiqueta.`);
+    }
     assertSameUser(uid);
     const verifiedAt=new Date().toISOString();
-    const {data,error}=await c.from('user_foods').update({nutrition_quality_status:'user_verified',nutrition_verified_at:verifiedAt}).eq('id',String(userFoodId)).eq('user_id',uid).select('id,nutrition_quality_status,nutrition_verified_at').single();
+    const {data,error}=await c.from('user_foods').update({nutrition_quality_status:'user_verified',nutrition_verified_at:verifiedAt})
+      .eq('id',String(userFoodId)).eq('user_id',uid).eq('updated_at',before.updated_at)
+      .select('id,user_id,nutrition_quality_status,nutrition_verified_at,updated_at').maybeSingle();
     if(error)throw error;
     assertSameUser(uid);
+    if(!data)throw new Error('El alimento se modificó justo antes de guardar la revisión. No se marcó como verificado; recargá y revisá de nuevo.');
     return {ok:true,verifiedAt,data};
+  }
+
+  // E57: apply a label transcription with ownership + optimistic concurrency checks.
+  // Values remain per 100 g; nutrients not declared by the reviewed source are retained
+  // as old raw values (if any) but explicitly marked missing, so reports do not count them.
+  async function applyNutritionLabelTranscription(userFoodId, options={}){
+    const uid=currentUserId();
+    if(!uid||!userFoodId)throw new Error('No se pudo identificar el alimento propio.');
+    if(options?.confirmed!==true)throw new Error('Confirmá explícitamente la transcripción antes de guardar.');
+    const expected=options?.expectedSnapshot;
+    if(!expected||typeof expected!=='object'||String(expected.id||'')!==String(userFoodId)||!expected.updated_at)throw new Error('No se recibió la instantánea exacta que revisaste. Recargá el informe.');
+    const sourceLabel=text(options?.sourceLabel);
+    if(!sourceLabel||sourceLabel.length>160)throw new Error('Indicá una procedencia de entre 1 y 160 caracteres.');
+    let sourceUrl=null;const rawUrl=text(options?.sourceUrl);
+    if(rawUrl){let parsed;try{parsed=new URL(rawUrl)}catch(_){throw new Error('La URL de origen no es válida. Usá una dirección completa https:// o http://.');}if(!['http:','https:'].includes(parsed.protocol)||rawUrl.length>500)throw new Error('La URL debe usar http:// o https:// y no superar 500 caracteres.');sourceUrl=parsed.href;}
+    const allowedMissing=['Calorías kcal','Proteínas g','Carbohidratos g','Grasas g','Fibra g'];
+    const missing=Array.isArray(options?.missingFields)?[...new Set(options.missingFields.map(value=>text(value)).filter(Boolean))]:[];
+    if(missing.some(value=>!allowedMissing.includes(value)))throw new Error('La lista de nutrientes no informados contiene un campo desconocido.');
+    const fields=[
+      {key:'calories_per_100g',label:'Calorías kcal',max:1000},
+      {key:'protein_per_100g',label:'Proteínas g',max:100},
+      {key:'carbs_per_100g',label:'Carbohidratos g',max:100},
+      {key:'fat_per_100g',label:'Grasas g',max:100},
+      {key:'fiber_per_100g',label:'Fibra g',max:100}
+    ];
+    const inputValues=options?.valuesPer100g&&typeof options.valuesPer100g==='object'?options.valuesPer100g:{};
+    const c=await client();assertSameUser(uid);
+    const columns='id,user_id,updated_at,name,brand,source,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g';
+    const {data:before,error:readError}=await c.from('user_foods').select(columns).eq('id',String(userFoodId)).eq('user_id',uid).maybeSingle();
+    if(readError)throw readError;
+    assertSameUser(uid);
+    if(!before)throw new Error('No se encontró ese alimento en tu cuenta. Actualizá el informe.');
+    if(String(before.updated_at||'')!==String(expected.updated_at||''))throw new Error('El alimento cambió desde que abriste la transcripción. Recargá el informe y revisá de nuevo.');
+    const textFields=['name','brand','source','data_source_label','data_source_url','nutrition_quality_status'];
+    for(const field of textFields){if(String(before[field]??'').trim()!==String(expected[field]??'').trim())throw new Error('La ficha cambió mientras la revisabas. Recargá el informe antes de guardar.');}
+    for(const field of fields){const actual=before[field.key]===null||before[field.key]===undefined||String(before[field.key]).trim()===''?null:Number(before[field.key]);const seen=expected[field.key]===null||expected[field.key]===undefined||String(expected[field.key]).trim()===''?null:Number(expected[field.key]);if(actual!==seen)throw new Error('Los valores nutricionales cambiaron desde que abriste la transcripción. Recargá y revisá los valores actuales.');}
+    const currentMissing=Array.isArray(before.nutrition_missing_fields)?before.nutrition_missing_fields.map(value=>String(value||'').trim()).filter(Boolean).sort():[];
+    const expectedMissing=Array.isArray(expected.nutrition_missing_fields)?expected.nutrition_missing_fields.map(value=>String(value||'').trim()).filter(Boolean).sort():[];
+    if(JSON.stringify(currentMissing)!==JSON.stringify(expectedMissing))throw new Error('La lista de nutrientes faltantes cambió durante la transcripción. Recargá el informe.');
+    const payload={data_source_label:sourceLabel,data_source_url:sourceUrl,nutrition_missing_fields:missing,nutrition_quality_status:missing.length?'incomplete':'user_verified',nutrition_verified_at:missing.length?null:new Date().toISOString(),updated_at:new Date().toISOString()};
+    for(const field of fields){
+      if(missing.includes(field.label)){
+        // Preserve the numeric value as historical/third-party information; the missing
+        // marker ensures calculations treat it as unconfirmed for the newly reviewed source.
+        payload[field.key]=before[field.key];
+        continue;
+      }
+      const value=inputValues[field.key]===null||inputValues[field.key]===undefined||String(inputValues[field.key]).trim()===''?NaN:Number(inputValues[field.key]);
+      if(!Number.isFinite(value)||value<0||value>field.max)throw new Error(`${field.label} debe ser un número entre 0 y ${field.max} por 100 g.`);
+      payload[field.key]=Math.round((value+Number.EPSILON)*100)/100;
+    }
+    assertSameUser(uid);
+    const {data,error}=await c.from('user_foods').update(payload).eq('id',String(userFoodId)).eq('user_id',uid).eq('updated_at',before.updated_at).select('id,user_id,updated_at,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,data_source_label,data_source_url,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g').maybeSingle();
+    if(error)throw error;
+    assertSameUser(uid);
+    if(!data)throw new Error('La ficha cambió justo antes de guardar. No se guardó la transcripción; recargá y volvé a revisar.');
+    return {ok:true,data,status:payload.nutrition_quality_status,missingFields:missing};
+  }
+
+  // E57: compare and replace nutrition values transcribed from a label/source.
+  // The change is conditional on the exact user-owned row snapshot reviewed in the UI.
+  async function applyNutritionLabelTranscription(userFoodId, options={}){
+    const uid=currentUserId();
+    if(!uid||!userFoodId)throw new Error('No se pudo identificar el alimento propio.');
+    if(options?.confirmed!==true)throw new Error('Confirmá explícitamente la transcripción antes de guardar.');
+    const expected=options?.expectedSnapshot;
+    if(!expected||typeof expected!=='object'||String(expected.id||'')!==String(userFoodId)||!expected.updated_at)throw new Error('No se recibió la instantánea exacta que revisaste. Recargá el informe.');
+    const sourceLabel=text(options?.sourceLabel);
+    if(!sourceLabel||sourceLabel.length>160)throw new Error('Indicá una procedencia de entre 1 y 160 caracteres.');
+    let sourceUrl=null;const rawUrl=text(options?.sourceUrl);
+    if(rawUrl){let parsed;try{parsed=new URL(rawUrl)}catch(_){throw new Error('La URL de origen no es válida. Usá una dirección completa https:// o http://.');}if(!['http:','https:'].includes(parsed.protocol)||rawUrl.length>500)throw new Error('La URL debe usar http:// o https:// y no superar 500 caracteres.');sourceUrl=parsed.href;}
+    const allowedMissing=['Calorías kcal','Proteínas g','Carbohidratos g','Grasas g','Fibra g'];
+    const missing=Array.isArray(options?.missingFields)?[...new Set(options.missingFields.map(value=>text(value)).filter(Boolean))]:[];
+    if(missing.some(value=>!allowedMissing.includes(value)))throw new Error('La lista de nutrientes no informados contiene un campo desconocido.');
+    const fields=[
+      {key:'calories_per_100g',label:'Calorías kcal',max:1000},
+      {key:'protein_per_100g',label:'Proteínas g',max:100},
+      {key:'carbs_per_100g',label:'Carbohidratos g',max:100},
+      {key:'fat_per_100g',label:'Grasas g',max:100},
+      {key:'fiber_per_100g',label:'Fibra g',max:100}
+    ];
+    const inputValues=options?.valuesPer100g&&typeof options.valuesPer100g==='object'?options.valuesPer100g:{};
+    const c=await client();assertSameUser(uid);
+    const columns='id,user_id,updated_at,name,brand,source,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g';
+    const {data:before,error:readError}=await c.from('user_foods').select(columns).eq('id',String(userFoodId)).eq('user_id',uid).maybeSingle();
+    if(readError)throw readError;
+    assertSameUser(uid);
+    if(!before)throw new Error('No se encontró ese alimento en tu cuenta. Actualizá el informe.');
+    if(String(before.updated_at||'')!==String(expected.updated_at||''))throw new Error('El alimento cambió desde que abriste la transcripción. Recargá el informe y revisá de nuevo.');
+    const textFields=['name','brand','source','data_source_label','data_source_url','nutrition_quality_status'];
+    for(const field of textFields){if(String(before[field]??'').trim()!==String(expected[field]??'').trim())throw new Error('La ficha cambió mientras la revisabas. Recargá el informe antes de guardar.');}
+    for(const field of fields){const actual=before[field.key]===null||before[field.key]===undefined||String(before[field.key]).trim()===''?null:Number(before[field.key]);const seen=expected[field.key]===null||expected[field.key]===undefined||String(expected[field.key]).trim()===''?null:Number(expected[field.key]);if(actual!==seen)throw new Error('Los valores nutricionales cambiaron desde que abriste la transcripción. Recargá y revisá los valores actuales.');}
+    const currentMissing=Array.isArray(before.nutrition_missing_fields)?before.nutrition_missing_fields.map(value=>String(value||'').trim()).filter(Boolean).sort():[];
+    const expectedMissing=Array.isArray(expected.nutrition_missing_fields)?expected.nutrition_missing_fields.map(value=>String(value||'').trim()).filter(Boolean).sort():[];
+    if(JSON.stringify(currentMissing)!==JSON.stringify(expectedMissing))throw new Error('La lista de nutrientes faltantes cambió durante la transcripción. Recargá el informe.');
+    const payload={data_source_label:sourceLabel,data_source_url:sourceUrl,nutrition_missing_fields:missing,nutrition_quality_status:missing.length?'incomplete':'user_verified',nutrition_verified_at:missing.length?null:new Date().toISOString(),updated_at:new Date().toISOString()};
+    for(const field of fields){
+      if(missing.includes(field.label)){
+        // Retain a sane previous value as reference, but mark it as unconfirmed by this
+        // source. Invalid old values are cleared rather than perpetuated as nutrition data.
+        const old=before[field.key]===null||before[field.key]===undefined||String(before[field.key]).trim()===''?null:Number(before[field.key]);
+        payload[field.key]=Number.isFinite(old)&&old>=0&&old<=field.max?old:null;
+        continue;
+      }
+      const value=inputValues[field.key]===null||inputValues[field.key]===undefined||String(inputValues[field.key]).trim()===''?NaN:Number(inputValues[field.key]);
+      if(!Number.isFinite(value)||value<0||value>field.max)throw new Error(`${field.label} debe ser un número entre 0 y ${field.max} por 100 g.`);
+      payload[field.key]=Math.round((value+Number.EPSILON)*100)/100;
+    }
+    assertSameUser(uid);
+    const {data,error}=await c.from('user_foods').update(payload).eq('id',String(userFoodId)).eq('user_id',uid).eq('updated_at',before.updated_at).select('id,user_id,updated_at,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,data_source_label,data_source_url,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g').maybeSingle();
+    if(error)throw error;
+    assertSameUser(uid);
+    if(!data)throw new Error('La ficha cambió justo antes de guardar. No se guardó la transcripción; recargá y volvé a revisar.');
+    return {ok:true,data,status:payload.nutrition_quality_status,missingFields:missing};
+  }
+
+  // E59: lectura paginada del historial de alimentos, siempre limitada a la cuenta activa.
+  // Usa cursor estable (fecha + id) para evitar duplicados o saltos al llegar eventos nuevos.
+  async function loadFoodQualityHistory(options={}){
+    const uid=currentUserId();
+    if(!uid)throw new Error('Iniciá sesión para consultar el historial de cambios nutricionales.');
+    const maxRaw=Number(options?.limit);
+    const limit=Number.isFinite(maxRaw)?Math.max(1,Math.min(100,Math.floor(maxRaw))):100;
+    const foodId=text(options?.userFoodId);
+    const fromRaw=text(options?.from);
+    const toExclusiveRaw=text(options?.toExclusive);
+    const parseBoundary=(value,label)=>{
+      if(!value)return '';
+      const parsed=new Date(value);
+      if(!Number.isFinite(parsed.getTime()))throw new Error(`La fecha ${label} del historial no es válida.`);
+      return parsed.toISOString();
+    };
+    const from=parseBoundary(fromRaw,'inicial');
+    const toExclusive=parseBoundary(toExclusiveRaw,'final');
+    if(from&&toExclusive&&new Date(from)>=new Date(toExclusive))throw new Error('El período del historial no es válido: la fecha inicial debe ser anterior a la fecha final.');
+    const cursor=options?.cursor&&typeof options.cursor==='object'?options.cursor:null;
+    let cursorAt='',cursorId='';
+    if(cursor){
+      cursorAt=text(cursor.changedAt);cursorId=text(cursor.id);
+      // Solo acepta valores devueltos por Postgres: previene inyección en el filtro OR de PostgREST.
+      if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(cursorAt)||!Number.isFinite(Date.parse(cursorAt))||!/^\d+$/.test(cursorId))
+        throw new Error('El cursor del historial no es válido. Actualizá la consulta e intentá nuevamente.');
+    }
+    const c=await client();assertSameUser(uid);
+    let query=c.from('nutrition_food_quality_history')
+      .select('id,user_id,user_food_id,food_name,operation,changed_by,changed_at,changed_fields,before_snapshot,after_snapshot')
+      .eq('user_id',uid).order('changed_at',{ascending:false}).order('id',{ascending:false}).limit(limit);
+    if(foodId)query=query.eq('user_food_id',foodId);
+    if(from)query=query.gte('changed_at',from);
+    if(toExclusive)query=query.lt('changed_at',toExclusive);
+    if(cursor)query=query.or(`changed_at.lt.${cursorAt},and(changed_at.eq.${cursorAt},id.lt.${cursorId})`);
+    const {data,error}=await query;
+    if(error){
+      const message=String(error.message||error.details||'');
+      if(/nutrition_food_quality_history|relation .* does not exist|schema cache/i.test(message))
+        throw new Error('El historial no está instalado todavía. Ejecutá sql/37-nutrition-food-quality-history-e58.sql y verificá el resultado con sql/38-nutrition-food-quality-history-postcheck-e58.sql.');
+      throw error;
+    }
+    assertSameUser(uid);
+    return Array.isArray(data)?data:[];
   }
 
   function installHooks(){
@@ -842,6 +1046,7 @@
     searchLocal,
     searchWithLocalFirst,
     loadUserFoods,
+    loadUserFoodById,
     saveUserFood,
     deleteUserFood,
     snapshot,
@@ -853,6 +1058,9 @@
     loadConsumptionHistory,
     loadNutritionQualityReport,
     markUserFoodVerified,
+    applyNutritionLabelTranscription,
+    applyNutritionLabelTranscription,
+    loadFoodQualityHistory,
     loadRecipes,
     saveRecipe,
     deleteRecipe,
