@@ -39,8 +39,11 @@ test('Los informes paginan datos y filtran cada consulta por el usuario activo',
   assert.match(persistence,/\.range\(offset,offset\+pageSize-1\)/);
 });
 test('La verificación de etiqueta exige ausencia de campos marcados como faltantes',()=>{
-  assert.match(persistence,/async function markUserFoodVerified\(userFoodId\)/);
+  assert.match(persistence,/async function markUserFoodVerified\(userFoodId, options=\{\}\)/);
   assert.match(persistence,/if\(missing\.length\)throw new Error/);
+  assert.match(persistence,/options\.expectedSnapshot/);
+  assert.match(persistence,/\.eq\('updated_at',before\.updated_at\)/);
+  assert.match(persistence,/El alimento cambió desde que abriste el informe/);
   assert.match(persistence,/nutrition_quality_status:'user_verified',nutrition_verified_at:verifiedAt/);
 });
 test('La instantánea del alimento guarda procedencia, URL, calidad, faltantes y fecha de verificación',()=>{

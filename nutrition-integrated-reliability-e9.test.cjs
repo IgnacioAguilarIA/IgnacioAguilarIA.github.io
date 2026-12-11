@@ -123,7 +123,7 @@ test('los módulos E9 siguen cargados en Alimentación sin cargar un segundo hel
   assert.match(html, /js\/59-nutrition-routine-tools\.js/);
 });
 test('E9 no introduce otra migración SQL ni modifica el esquema de la restauración E8', () => {
-  assert.match(read('README-ETAPA-E9.md'), /no requiere una migración SQL nueva/i);
+  assert.match(read('docs/HISTORIAL-ETAPAS.md'), /no requiere una migración SQL nueva/i);
   assert.match(read('sql/27-nutrition-meal-save-idempotency.sql'), /save_request_id/i);
 });
 console.log('E9 integrated reliability checks completed.');

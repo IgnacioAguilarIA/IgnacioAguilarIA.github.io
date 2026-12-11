@@ -25,7 +25,7 @@ const tests=[
  ['prevents editing generated products',()=>assert.equal(api.canEditManualShoppingItem({...manual,source:'generated'}),false)],
  ['prevents editing purchased or archived products',()=>{assert.equal(api.canEditManualShoppingItem(boughtManual),false);assert.equal(api.canEditManualShoppingItem(inactiveManual),false)}],
  ['requires a record id and account/week scope for editing',()=>{assert.equal(api.canEditManualShoppingItem(missingId),false);assert.equal(api.canEditManualShoppingItem({...manual,week_start:''}),false)}],
- ['index loads E28 module cache version and recovery stylesheet',()=>{assert.match(html,/js\/62-nutrition-week-planner-shopping\.js\?v=e41/);assert.match(html,/css\/109-nutrition-shopping-recovery-e28\.css\?v=e28/) }],
+ ['index loads E28 module cache version and recovery stylesheet',()=>{assert.match(html,/js\/62-nutrition-week-planner-shopping\.js\?v=e(?:51|61)/);assert.match(html,/css\/109-nutrition-shopping-recovery-e28\.css\?v=e28/) }],
  ['editor and archived list expose accessible labels',()=>{assert.match(source,/Productos archivados de esta semana/);assert.match(source,/Editar producto manual/);assert.match(source,/Restaurar \$\{clean\(row\.name\)/)}],
  ['uses optimistic updated_at filters for both mutation workflows',()=>{assert.match(source,/current\.updated_at\)\:q\.is\('updated_at',null\)/);assert.match(source,/El producto cambió durante el guardado/)}],
  ['archive and edit interactions are locked during review/sync',()=>{assert.match(source,/shell\.list,shell\.archivePanel\]\)setReviewTreeLocked\(root,locked\)/);assert.match(source,/if\(shoppingBusy\|\|shoppingProposal\|\|!shoppingModal\|\|!canEditManualShoppingItem\(row\)\)/)}],

@@ -104,7 +104,7 @@ test('E21 visual cues are scoped to the autocomplete and preserve accessibility 
   assert.match(css, /\.nutrition-food-autocomplete-variant/);
   assert.match(css, /forced-colors:\s*active/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
-  assert.match(html, /50-nutrition-food-autocomplete\.js\?v=e21/);
+  assert.match(html, /50-nutrition-food-autocomplete\.js\?v=e54/);
   assert.match(html, /102-nutrition-autocomplete-accessibility-e20\.css\?v=e21/);
   assert.doesNotMatch(css, /#workoutPanel|#agendaPanel|#calendarPanel|\.v28-workout/);
 });

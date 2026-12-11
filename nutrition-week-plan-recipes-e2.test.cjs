@@ -188,7 +188,10 @@ test('Detecta cambios de cantidades en productos ya comprados sin marcar como co
   assert.equal(shop.sameKnownQuantity({quantity:100,quantity_known:false},{quantity:100,quantity_known:true}),false);
   assert.match(shoppingSrc,/const purchasedConflicts=findPurchasedQuantityConflicts\(old,next\)/);
   assert.match(shoppingSrc,/Actualizar también las cantidades de productos que ya están marcados como comprados/);
-  assert.match(shoppingSrc,/previous\.source==='generated'&&previous\.checked===true&&!sameKnownQuantity\(previous,item\)&&!updatePurchased/);
+  assert.match(shoppingSrc,/p_update_purchased:updatePurchased/);
+  assert.match(shoppingSrc,/nutrition_apply_weekly_shopping_sync_e61/);
+  assert.match(shoppingSrc,/p_update_purchased:updatePurchased/);
+  assert.match(shoppingSrc,/operationUpdatePurchased/);
 });
 
 test('El editor usa estilos locales, la tabla mantiene snapshots con RLS y el HTML carga módulos en orden',()=>{

@@ -52,7 +52,7 @@ const changedDesired = desired.map(row => ({...row}));
 changedDesired[0].quantity = 750;
 assert.notEqual(api.desiredShoppingSignature(changedDesired), api.desiredShoppingSignature(desired), 'La firma debe detectar cambios de cantidades en el plan');
 
-assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e41/);
+assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e(?:51|61)/);
 assert.match(html, /css\/108-nutrition-shopping-review-e27\.css\?v=e27/);
 assert.match(css, /nutrition-shopping-review-e27/);
 assert.match(css, /forced-colors/);

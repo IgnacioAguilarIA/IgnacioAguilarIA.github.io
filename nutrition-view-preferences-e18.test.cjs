@@ -69,3 +69,26 @@ test('E18 style remains scoped to Alimentación and supports keyboard, touch, li
   assert.match(css, /forced-colors/);
   assert.doesNotMatch(css, /(^|})\s*(?:html|body|button)\s*\{/m, 'styles must not globally restyle other sections');
 });
+
+test('E69 preserves a manual meal-detail choice across later automatic preference applications', () => {
+  const js = fs.readFileSync(path.join(root, 'js/73-nutrition-view-preferences-e18.js'), 'utf8');
+  assert.match(js, /details\.dataset\.e15UserToggled === '1'/);
+  assert.match(js, /if \(!force && details\.dataset\.e15UserToggled === '1'\) return/);
+  assert.match(js, /applyDisclosurePreferences\(\{ force: true \}\)/);
+  assert.match(js, /if \(force\) delete details\.dataset\.e15UserToggled/);
+});
+
+test('E69 applies automatic preferences only to inserted cards/details, not arbitrary changes inside an existing card', () => {
+  const js = fs.readFileSync(path.join(root, 'js/73-nutrition-view-preferences-e18.js'), 'utf8');
+  const start = js.indexOf('  function applyNewCards(records) {');
+  const end = js.indexOf('\n  function createNode', start);
+  const observerLogic = js.slice(start, end);
+  assert.match(observerLogic, /node\.matches\('\.meal-card'\)/);
+  assert.match(observerLogic, /node\.matches\('\.e15-meal-details'\)/);
+  assert.doesNotMatch(observerLogic, /const parent = node\.closest\?\.\('\.meal-card'\)/);
+});
+
+test('E69 explicitly refreshes E18 cache version so clients load the manual-toggle regression fix', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /73-nutrition-view-preferences-e18\.js\?v=e69/);
+});

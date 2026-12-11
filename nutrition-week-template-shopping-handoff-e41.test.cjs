@@ -17,7 +17,7 @@ assert.match(shopping, /function openShopping\(options=\{\}\)/);
 assert.match(shopping, /La semana solicitada para compras debe ser una fecha válida de lunes/);
 assert.match(shopping, /if\(shoppingProposal\|\|shoppingBusy\)/);
 assert.match(html, /css\/122-nutrition-week-template-shopping-handoff-e41\.css\?v=e41/);
-assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e41/);
+assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e(?:51|61)/);
 assert.match(html, /js\/63-nutrition-week-plan-editor\.js\?v=e43/);
 assert.match(css, /prefers-reduced-motion/);
 assert.match(css, /forced-colors/);

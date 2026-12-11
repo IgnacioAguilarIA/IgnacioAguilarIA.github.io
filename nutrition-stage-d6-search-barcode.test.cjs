@@ -105,9 +105,10 @@ test('El catálogo conserva la lista de nutrientes desconocidos del producto ext
 
 test('No permite guardar ni agregar al registro productos externos con nutrientes principales desconocidos', () => {
   const catalogSource = fs.readFileSync(path.join(root, 'js/47-nutrition-food-catalog.js'), 'utf8');
-  assert.match(catalogSource, /No se guardó[^\n]*faltan datos de/);
-  assert.match(catalogSource, /No se agregó[^\n]*faltan datos de/);
-  assert.match(catalogSource, /apply\.disabled=!totals\?\.valid\|\|qty<=0\|\|missingNutrition\.length>0/);
+  assert.match(catalogSource, /No se guardó[^\n]*faltan nutrientes principales/);
+  assert.match(catalogSource, /No se agregó[^\n]*faltan nutrientes principales/);
+  assert.match(catalogSource, /apply\.disabled=!totals\?\.valid\|\|qty<=0\|\|missingCoreNutrition/);
+  assert.match(catalogSource, /if\(hasMissingCoreNutrition\(selectedFood\)\)/);
 });
 
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

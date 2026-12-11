@@ -53,7 +53,7 @@ const tests = [
     assert.equal(api.filterShoppingRows(sample, { category: 'Otra categoría' }).length, 0);
   }],
   ['index carga la versión E26 del módulo y la hoja de estilos dedicada', () => {
-    assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e41/);
+    assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e(?:51|61)/);
     assert.match(html, /css\/107-nutrition-shopping-workflow-e26\.css\?v=e26/);
     assert.match(css, /nutrition-shopping-summary/);
     assert.match(css, /prefers-reduced-motion/);

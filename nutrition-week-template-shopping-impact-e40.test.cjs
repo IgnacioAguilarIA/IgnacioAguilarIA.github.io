@@ -92,7 +92,7 @@ const proposed = [{
   assert.match(editorSource, /getShoppingListSignature/);
   assert.match(editorSource, /La lista de compras cambió desde la vista previa/);
   assert.match(html, /css\/121-nutrition-week-template-shopping-impact-e40\.css\?v=e40/);
-  assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e41/);
+  assert.match(html, /js\/62-nutrition-week-planner-shopping\.js\?v=e(?:51|61)/);
   assert.match(html, /js\/63-nutrition-week-plan-editor\.js\?v=e43/);
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /forced-colors/);
