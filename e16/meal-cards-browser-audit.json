@@ -127,8 +127,8 @@
       "protein": "Proteína 19 g",
       "time": "◷ 08:00",
       "metaPreserved": true,
-      "summaryText": "Ocultar detalles",
-      "summaryAria": "Ocultar ingredientes, notas y nutrientes de la comida",
+      "summaryText": "Ingredientes, notas y nutrientes",
+      "summaryAria": "Mostrar ingredientes, notas y nutrientes de la comida",
       "controls": "e16-meal-details-meal-e16-body",
       "directHead": true,
       "actions": [
@@ -142,7 +142,7 @@
         }
       ],
       "overflow": false,
-      "detailsOpen": true,
+      "detailsOpen": false,
       "editDeleteHandlers": [
         1,
         1
@@ -156,8 +156,8 @@
       "protein": "Proteína 19 g",
       "time": "◷ 08:00",
       "metaPreserved": true,
-      "summaryText": "Ocultar detalles",
-      "summaryAria": "Ocultar ingredientes, notas y nutrientes de la comida",
+      "summaryText": "Ingredientes, notas y nutrientes",
+      "summaryAria": "Mostrar ingredientes, notas y nutrientes de la comida",
       "controls": "e16-meal-details-meal-e16-body",
       "directHead": true,
       "actions": [
@@ -171,7 +171,7 @@
         }
       ],
       "overflow": false,
-      "detailsOpen": true,
+      "detailsOpen": false,
       "editDeleteHandlers": [
         1,
         1
@@ -185,8 +185,8 @@
       "protein": "Proteína 19 g",
       "time": "◷ 08:00",
       "metaPreserved": true,
-      "summaryText": "Ocultar detalles",
-      "summaryAria": "Ocultar ingredientes, notas y nutrientes de la comida",
+      "summaryText": "Ingredientes, notas y nutrientes",
+      "summaryAria": "Mostrar ingredientes, notas y nutrientes de la comida",
       "controls": "e16-meal-details-meal-e16-body",
       "directHead": true,
       "actions": [
@@ -200,7 +200,7 @@
         }
       ],
       "overflow": false,
-      "detailsOpen": true,
+      "detailsOpen": false,
       "editDeleteHandlers": [
         1,
         1
@@ -214,8 +214,8 @@
       "protein": "Proteína 19 g",
       "time": "◷ 08:00",
       "metaPreserved": true,
-      "summaryText": "Ocultar detalles",
-      "summaryAria": "Ocultar ingredientes, notas y nutrientes de la comida",
+      "summaryText": "Ingredientes, notas y nutrientes",
+      "summaryAria": "Mostrar ingredientes, notas y nutrientes de la comida",
       "controls": "e16-meal-details-meal-e16-body",
       "directHead": true,
       "actions": [
@@ -229,7 +229,7 @@
         }
       ],
       "overflow": false,
-      "detailsOpen": true,
+      "detailsOpen": false,
       "editDeleteHandlers": [
         1,
         1

@@ -58,7 +58,7 @@
     {
       "viewport": "768x1024-tablet",
       "theme": "light",
-      "autoDetailsOpen": true,
+      "autoDetailsOpen": false,
       "detailsAfterDetailedMode": true,
       "daySummaryOpenAfterDetailedMode": true,
       "newCardUsesPreference": true,
@@ -71,7 +71,7 @@
     {
       "viewport": "768x1024-tablet",
       "theme": "dark",
-      "autoDetailsOpen": true,
+      "autoDetailsOpen": false,
       "detailsAfterDetailedMode": true,
       "daySummaryOpenAfterDetailedMode": true,
       "newCardUsesPreference": true,
@@ -84,7 +84,7 @@
     {
       "viewport": "1366x768-desktop",
       "theme": "light",
-      "autoDetailsOpen": true,
+      "autoDetailsOpen": false,
       "detailsAfterDetailedMode": true,
       "daySummaryOpenAfterDetailedMode": true,
       "newCardUsesPreference": true,
@@ -97,7 +97,7 @@
     {
       "viewport": "1366x768-desktop",
       "theme": "dark",
-      "autoDetailsOpen": true,
+      "autoDetailsOpen": false,
       "detailsAfterDetailedMode": true,
       "daySummaryOpenAfterDetailedMode": true,
       "newCardUsesPreference": true,

@@ -45,7 +45,7 @@
       ],
       "docOverflow": false,
       "addHeight": 48,
-      "toolSummaryHeight": 68,
+      "toolSummaryHeight": 100,
       "desktopSummaryHidden": false
     },
     {
@@ -100,7 +100,7 @@
       "details": {
         "nutritionDetailsDisclosure": true,
         "nutritionGoalsDisclosure": true,
-        "nutritionMoreTools": true
+        "nutritionMoreTools": false
       },
       "guideVisible": true,
       "emptyHidden": true,
@@ -136,7 +136,7 @@
         "false"
       ],
       "docOverflow": false,
-      "addHeight": 44,
+      "addHeight": 46,
       "toolSummaryHeight": 59,
       "desktopSummaryHidden": true
     },
@@ -146,7 +146,7 @@
       "details": {
         "nutritionDetailsDisclosure": true,
         "nutritionGoalsDisclosure": true,
-        "nutritionMoreTools": true
+        "nutritionMoreTools": false
       },
       "guideVisible": true,
       "emptyHidden": true,
@@ -182,7 +182,7 @@
         "false"
       ],
       "docOverflow": false,
-      "addHeight": 40,
+      "addHeight": 46,
       "toolSummaryHeight": 59,
       "desktopSummaryHidden": true
     }
