@@ -24,7 +24,7 @@
     {
       "name": "ambiguous response preserves preview and operation key",
       "passed": true,
-      "details": "{'calls': 1, 'mutations': 4, 'key': 'e61-shopping-sync:mxgswtf4-ia7f9vhjx4a-o1u35ow4fgn'}"
+      "details": "{'calls': 1, 'mutations': 4, 'key': 'e61-shopping-sync:mxkkyq1c-sc35dyn4ag-w7y3kwunhna'}"
     },
     {
       "name": "retry reuses the same operation key",

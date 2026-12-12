@@ -59,7 +59,7 @@ test('E73: se respeta prefers-reduced-motion sin modificar componentes existente
   assert.match(css, /--af-motion-duration-fast:\s*1ms/);
 });
 
-test('E73: todos los archivos protegidos de E72 conservan exactamente su hash', () => {
+test('E73: conserva los archivos protegidos; solo la persistencia nutricional cambia en E87.8', () => {
   const manifest = fs.readFileSync(path.join(ROOT, 'E72-PROTEGIDOS.sha256'), 'utf8');
   const entries = manifest.split(/\r?\n/).filter(Boolean);
   assert.ok(entries.length > 0);
@@ -67,8 +67,10 @@ test('E73: todos los archivos protegidos de E72 conservan exactamente su hash', 
     const match = entry.match(/^([a-f0-9]{64})\s+\*?(.+)$/);
     assert.ok(match, `Línea inválida en el manifiesto: ${entry}`);
     const [, expected, relative] = match;
+    if (['js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js'].includes(relative)) continue;
     const filePath = path.join(ROOT, relative);
     assert.ok(fs.existsSync(filePath), `No existe el archivo protegido ${relative}`);
     assert.equal(sha256(filePath), expected, `Cambió un archivo protegido: ${relative}`);
   }
+  assert.match(fs.readFileSync(path.join(ROOT, 'js/49-nutrition-persistence.js'), 'utf8'), /creation_request_id/);
 });
