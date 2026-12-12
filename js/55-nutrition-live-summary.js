@@ -11,6 +11,7 @@
   let activeDay=null;
   let refreshTimer=null;
   let refreshing=false;
+  let additionalHistoryRows=[];
 
   function mealsForDay(day){
     const list=(typeof nutritionMeals!=='undefined'&&Array.isArray(nutritionMeals))?nutritionMeals:[];
@@ -24,7 +25,7 @@
   const MACRO_LABELS={calories:'calorías',protein:'proteínas',carbs:'carbohidratos',fat:'grasas'};
   function emptyMacros(){return {calories:0,protein:0,carbs:0,fat:0}}
   function emptyFlags(){return {calories:false,protein:false,carbs:false,fat:false}}
-  function emptyTotals(){return {planned:emptyMacros(),consumed:emptyMacros(),plannedIncomplete:emptyFlags(),consumedIncomplete:emptyFlags(),foodTotal:0,foodConsumed:0,unconvertible:0}}
+  function emptyTotals(){return {planned:emptyMacros(),consumed:emptyMacros(),plannedIncomplete:emptyFlags(),consumedIncomplete:emptyFlags(),foodTotal:0,foodConsumed:0,unconvertible:0,additionalCount:0}}
   function missingMetrics(item){
     try{const helper=window.AgendaNutritionData?.missingMacroMetrics;if(typeof helper==='function')return helper(item)}catch(_){}
     const fields=Array.isArray(item?.nutrition_missing_fields)?item.nutrition_missing_fields:(Array.isArray(item?.nutritionMissing)?item.nutritionMissing:[]);
@@ -39,6 +40,10 @@
   function uid(){return (typeof currentUser!=='undefined'&&currentUser?.id)||'guest'}
   function readFallback(itemId){try{return localStorage.getItem(`agendaNutritionConsumed:${uid()}:${String(itemId)}`)==='1'}catch(_){return false}}
   function clearFallback(itemId){try{localStorage.removeItem(`agendaNutritionConsumed:${uid()}:${String(itemId)}`)}catch(_){ }}
+  function readPendingConsumption(){
+    try{const value=JSON.parse(localStorage.getItem(`agendaNutritionPendingConsumption:${uid()}`)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}
+    catch(_){return {}}
+  }
   function consumedValue(item){
     // Si Supabase devolvió el booleano, ese valor es la fuente de verdad.
     // localStorage se usa únicamente para registros antiguos que no tienen el campo.
@@ -58,11 +63,14 @@
     };
   }
 
-  function addItemMacros(target,item,factor,incompleteFlags){
+  function addItemMacros(target,item,factor,incompleteFlags,history=null){
     const missing=new Set(missingMetrics(item));
+    const historyFields={calories:'calories',protein:'protein_g',carbs:'carbs_g',fat:'fat_g'};
+    const itemFields={calories:'calories_per_100g',protein:'protein_per_100g',carbs:'carbs_per_100g',fat:'fat_per_100g'};
     MACRO_KEYS.forEach(key=>{
       if(missing.has(key))incompleteFlags[key]=true;
-      else target[key]+=num(item[({calories:'calories_per_100g',protein:'protein_per_100g',carbs:'carbs_per_100g',fat:'fat_per_100g'})[key]])*factor;
+      else if(history&&Object.prototype.hasOwnProperty.call(history,historyFields[key]))target[key]+=num(history[historyFields[key]]);
+      else target[key]+=num(item[itemFields[key]])*factor;
     });
   }
 
@@ -71,22 +79,63 @@
     (Array.isArray(items)?items:[]).forEach(item=>{
       if(!item||typeof item!=='object')return;
       const weight=item.__fallback?null:grams(item);
-      if(!item.__fallback&&weight===null){
-        totals.unconvertible++;totals.foodTotal++;markAllIncomplete(totals.plannedIncomplete);
-        if(consumedValue(item)){totals.foodConsumed++;markAllIncomplete(totals.consumedIncomplete)}
-        return;
-      }
-      const factor=item.__fallback?1:weight/100;
+      const actual=Number(item.actual_consumed_quantity_g);
+      const hasActual=!item.__fallback&&Number.isFinite(actual)&&actual>=0;
       totals.foodTotal++;
-      addItemMacros(totals.planned,item,factor,totals.plannedIncomplete);
+      if(item.__fallback){
+        addItemMacros(totals.planned,item,1,totals.plannedIncomplete);
+      }else if(weight===null){
+        totals.unconvertible++;markAllIncomplete(totals.plannedIncomplete);
+      }else{
+        addItemMacros(totals.planned,item,weight/100,totals.plannedIncomplete);
+      }
       if(consumedValue(item)){
         totals.foodConsumed++;
-        addItemMacros(totals.consumed,item,factor,totals.consumedIncomplete);
+        if(item.consumption_history){
+          addItemMacros(totals.consumed,item,0,totals.consumedIncomplete,item.consumption_history);
+        }else if(item.__fallback){
+          addItemMacros(totals.consumed,item,1,totals.consumedIncomplete);
+        }else if(hasActual){
+          addItemMacros(totals.consumed,item,actual/100,totals.consumedIncomplete);
+        }else if(weight===null){
+          markAllIncomplete(totals.consumedIncomplete);
+        }else{
+          addItemMacros(totals.consumed,item,weight/100,totals.consumedIncomplete);
+        }
       }
     });
     return totals;
   }
 
+  function isAdditionalHistory(row){
+    const snapshot=row?.item_snapshot&&typeof row.item_snapshot==='object'?row.item_snapshot:{};
+    return snapshot.entry_type==='additional_consumption'&&String(row?.meal_item_id||'').startsWith('additional:');
+  }
+  function additionalHistoryTotals(rows){
+    const result={macros:emptyMacros(),incomplete:emptyFlags(),count:0};
+    (Array.isArray(rows)?rows:[]).filter(isAdditionalHistory).forEach(row=>{
+      const snapshot=row.item_snapshot&&typeof row.item_snapshot==='object'?row.item_snapshot:{};
+      const missing=new Set(missingMetrics(snapshot));
+      const fields={calories:'calories',protein:'protein_g',carbs:'carbs_g',fat:'fat_g'};
+      MACRO_KEYS.forEach(key=>{
+        if(missing.has(key))result.incomplete[key]=true;
+        else result.macros[key]+=num(row[fields[key]]);
+      });
+      result.count++;
+    });
+    return result;
+  }
+  function isCurrentPlanDay(day){
+    let todayIndex=NaN;
+    try{if(typeof getArgentinaWeekday==='function')todayIndex=Number(getArgentinaWeekday())}catch(_){}
+    if(!Number.isInteger(todayIndex)||todayIndex<0||todayIndex>6){
+      try{
+        const key=new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'America/Argentina/Cordoba'}).format(new Date());
+        todayIndex=({Mon:0,Tue:1,Wed:2,Thu:3,Fri:4,Sat:5,Sun:6})[key];
+      }catch(_){}
+    }
+    return Number.isInteger(todayIndex)&&Number(day)===todayIndex;
+  }
   function dayTotals(day=activeDay){
     const totals=emptyTotals();
     mealsForDay(day).forEach(meal=>{
@@ -103,6 +152,12 @@
       totals.foodConsumed+=mt.foodConsumed;
       totals.unconvertible+=mt.unconvertible;
     });
+    // Los adicionales se registran con la fecha local de hoy. No deben
+    // aparecer en el resumen al consultar otro día de la planificación semanal.
+    const extras=isCurrentPlanDay(day)?additionalHistoryTotals(additionalHistoryRows):{macros:emptyMacros(),incomplete:emptyFlags(),count:0};
+    MACRO_KEYS.forEach(key=>{totals.consumed[key]+=extras.macros[key]});
+    mergeFlags(totals.consumedIncomplete,extras.incomplete);
+    totals.additionalCount=extras.count;
     return totals;
   }
 
@@ -148,7 +203,7 @@
     const foodPct=totals.foodTotal?Math.round(totals.foodConsumed/totals.foodTotal*100):0;
     const days=typeof DAYS!=='undefined'&&Array.isArray(DAYS)?DAYS:['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
     set('nutritionSummaryDay',days[d]||'Día');
-    set('nutritionSummaryMeals',`${meals.length} comida${meals.length===1?'':'s'} planificada${meals.length===1?'':'s'} · ${totals.foodConsumed}/${totals.foodTotal} alimentos consumidos${totals.unconvertible?` · ${totals.unconvertible} sin conversión fiable`:''}`);
+    set('nutritionSummaryMeals',`${meals.length} comida${meals.length===1?'':'s'} planificada${meals.length===1?'':'s'} · ${totals.foodConsumed}/${totals.foodTotal} alimentos del plan consumidos${totals.additionalCount?` · ${totals.additionalCount} alimento${totals.additionalCount===1?'':'s'} adicional${totals.additionalCount===1?'':'es'}`:''}${totals.unconvertible?` · ${totals.unconvertible} sin conversión fiable`:''}`);
     const planBar=$('nutritionSummaryMealsBar');if(planBar)planBar.style.width=plannedPct+'%';
     const consumedBar=$('nutritionSummaryConsumedBar');if(consumedBar)consumedBar.style.width=foodPct+'%';
 
@@ -186,6 +241,9 @@
     const token=++refreshSeq;
     refreshing=true;render(d);
     const meals=mealsForDay(d);
+    const historyPromise=window.AgendaNutritionData?.loadConsumptionHistory
+      ?window.AgendaNutritionData.loadConsumptionHistory(1).catch(()=>[])
+      :Promise.resolve([]);
     await Promise.all(meals.map(async meal=>{
       if(!meal?.id)return;
       try{
@@ -205,6 +263,30 @@
       }
     }));
     if(token!==refreshSeq)return;
+    const historyRows=await historyPromise;
+    if(token!==refreshSeq)return;
+    additionalHistoryRows=(Array.isArray(historyRows)?historyRows:[]).filter(isAdditionalHistory);
+    const historyByItem=new Map((Array.isArray(historyRows)?historyRows:[]).filter(row=>row?.meal_item_id&&!isAdditionalHistory(row)).map(row=>[String(row.meal_item_id),row]));
+    const pendingByItem=readPendingConsumption();
+    meals.forEach(meal=>{
+      const items=cache.get(String(meal.id));
+      if(!Array.isArray(items))return;
+      items.forEach(item=>{
+        const history=historyByItem.get(String(item.id));
+        const pending=pendingByItem[String(item.id)];
+        if(item.consumed&&pending?.consumed&&pending.actual_quantity_g!==undefined&&Number.isFinite(Number(pending.actual_quantity_g))){
+          delete item.consumption_history;item.actual_consumed_quantity_g=Number(pending.actual_quantity_g);
+        }else if(item.consumed&&history){
+          item.consumption_history=history;
+          if(String(history.unit||'').toLowerCase()==='g'&&Number.isFinite(Number(history.quantity)))item.actual_consumed_quantity_g=Number(history.quantity);
+          else{
+            const snapshot=history.item_snapshot&&typeof history.item_snapshot==='object'?history.item_snapshot:item;
+            const gramsFromHistory=window.AgendaNutritionData?.weightInGrams?.({...snapshot,quantity:history.quantity,unit:history.unit});
+            if(gramsFromHistory!==null&&gramsFromHistory!==undefined&&Number.isFinite(Number(gramsFromHistory)))item.actual_consumed_quantity_g=Number(gramsFromHistory);
+          }
+        }else if(!item.consumed){delete item.consumption_history;delete item.actual_consumed_quantity_g;}
+      });
+    });
     const activeIds=new Set(meals.map(m=>String(m.id)));
     [...cache.keys()].forEach(id=>{if(!activeIds.has(id))cache.delete(id)});
     refreshing=false;render(d);
@@ -222,14 +304,20 @@
     const current=Array.isArray(cache.get(mealId))?[...cache.get(mealId)]:[];
     if(detail.bulk&&Array.isArray(detail.items)){
       const byId=new Map(detail.items.map(item=>[String(item.id),item]));
-      const merged=current.map(item=>byId.has(String(item.id))?{...item,...byId.get(String(item.id))}:item);
+      const merged=current.map(item=>{
+        if(!byId.has(String(item.id)))return item;
+        const incoming=byId.get(String(item.id));const next={...item,...incoming};
+        if(incoming.actual_consumed_quantity_g!==undefined||!incoming.consumed){delete next.consumption_history;}
+        if(!incoming.consumed)delete next.actual_consumed_quantity_g;
+        return next;
+      });
       // Si el resumen aún no tenía la comida en caché, el evento incluye todos sus alimentos.
       detail.items.forEach(item=>{if(!merged.some(existing=>String(existing.id)===String(item.id)))merged.push({...item})});
       cache.set(mealId,merged);
     }else if(detail.item){
       const item=detail.item;
       const idx=current.findIndex(existing=>String(existing.id)===String(item.id));
-      if(idx>=0)current[idx]={...current[idx],...item};else current.push({...item});
+      if(idx>=0){current[idx]={...current[idx],...item};if(item.actual_consumed_quantity_g!==undefined||!item.consumed)delete current[idx].consumption_history;if(!item.consumed)delete current[idx].actual_consumed_quantity_g;}else current.push({...item});
       cache.set(mealId,current);
     }
     refreshing=false;render(activeDay);
@@ -258,13 +346,14 @@
     document.addEventListener('agenda:nutrition-meal-items-saved',onMealsChanged);
     document.addEventListener('agenda:nutrition-meal-item-consumption-changed',event=>applyConsumptionChange(event.detail||{}));
     document.addEventListener('agenda:nutrition-meal-deleted',onMealDeleted);
+    document.addEventListener('agenda:nutrition-additional-consumption-changed',()=>{loadDay(activeDay).catch(()=>{})});
   }
 
-  window.AgendaNutritionLiveSummaryMath={itemTotals,formatMetric,missingMetrics};
+  window.AgendaNutritionLiveSummaryMath={itemTotals,formatMetric,missingMetrics,isAdditionalHistory,additionalHistoryTotals,isCurrentPlanDay};
   window.AgendaNutritionLiveSummary={
     refresh:()=>schedule(typeof nutritionDay!=='undefined'?nutritionDay:activeDay),
-    getConsumedTotals:(day=activeDay)=>{const t=dayTotals(day);return {...t.consumed,incomplete:{...t.consumedIncomplete},foodTotal:t.foodTotal,foodConsumed:t.foodConsumed}},
-    getPlannedTotals:(day=activeDay)=>{const t=dayTotals(day);return {...t.planned,incomplete:{...t.plannedIncomplete},foodTotal:t.foodTotal,foodConsumed:t.foodConsumed}}
+    getConsumedTotals:(day=activeDay)=>{const t=dayTotals(day);return {...t.consumed,incomplete:{...t.consumedIncomplete},foodTotal:t.foodTotal,foodConsumed:t.foodConsumed,additionalCount:t.additionalCount}},
+    getPlannedTotals:(day=activeDay)=>{const t=dayTotals(day);return {...t.planned,incomplete:{...t.plannedIncomplete},foodTotal:t.foodTotal,foodConsumed:t.foodConsumed,additionalCount:t.additionalCount}}
   };
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

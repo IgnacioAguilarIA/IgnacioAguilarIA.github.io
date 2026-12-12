@@ -1,0 +1,40 @@
+ACTUALIZACIÓN INCREMENTAL — AGENDAFICH E87.11 → E93
+
+Este paquete contiene únicamente los archivos que se agregaron o modificaron
+entre el ZIP original E87.11 y la versión E93 Parte 2.
+
+CONTENIDO
+- Archivos existentes que deben reemplazarse: index.html, README.md, js/49,
+  js/54, js/55 y cinco archivos de pruebas.
+- Archivos nuevos: css/168, css/169, js/105, js/106, dos pruebas y manifiestos /
+  informes E92 y E93.
+- Total: 22 archivos (12 agregados y 10 actualizados).
+
+CÓMO APLICARLO EN GITHUB
+1. Descargá este ZIP y EXTRAÉLO en tu computadora.
+2. Abrí la carpeta extraída. Vas a ver index.html y las carpetas css, js y tests.
+3. En tu repositorio de GitHub, entrá a la carpeta raíz donde actualmente está
+   el index.html publicado.
+4. Usá Add file → Upload files y arrastrá el index.html y las carpetas/archivos
+   extraídos, conservando exactamente la estructura css/, js/ y tests/.
+5. Aceptá reemplazar los archivos que ya existen y agregar los que son nuevos.
+6. Confirmá el commit y esperá a que GitHub Pages publique los cambios.
+7. Abrí la página y hacé una recarga forzada con Ctrl + Shift + R.
+
+IMPORTANTE
+- No subas el ZIP como un único archivo al repositorio: GitHub no lo descomprime
+  automáticamente. Debés extraerlo primero.
+- No coloques todos los archivos juntos en la raíz. Deben conservarse las rutas:
+  css/..., js/... y tests/....
+- No borres el resto de tu repositorio ni reemplaces archivos no incluidos aquí.
+- Este parche está calculado contra E87.11. Si tu repositorio contiene cambios
+  propios posteriores o archivos modificados manualmente, conservá una copia
+  antes de reemplazarlos.
+
+VERIFICACIÓN DEL PARCHE
+- Base comparada: AgendaFICH_E87_11_Compacta(1).zip (E87.11).
+- Destino comparado: AgendaFICH_E93_Parte2.zip (E93 Parte 2).
+- Archivos agregados: 12.
+- Archivos modificados: 10.
+- Archivos eliminados: 0.
+- Cada archivo incluido coincide byte por byte con la versión E93.

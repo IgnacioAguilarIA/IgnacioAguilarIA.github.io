@@ -33,7 +33,8 @@
     return String(a.queued_at||'')===String(b.queued_at||'')
       &&!!a.consumed===!!b.consumed
       &&String(a.consumed_at||'')===String(b.consumed_at||'')
-      &&String(a.meal_id||'')===String(b.meal_id||'');
+      &&String(a.meal_id||'')===String(b.meal_id||'')
+      &&String(a.actual_quantity_g??'')===String(b.actual_quantity_g??'');
   }
   function withItemSyncLock(userId,itemId,operation){
     const key=`${String(userId)}::${String(itemId)}`;
@@ -49,11 +50,11 @@
       const rows=value?.items;
       if(Array.isArray(rows)){
         const item=rows.find(x=>String(x.id)===String(id));
-        if(item){item.consumed=!!entry.consumed;item.consumed_at=entry.consumed?entry.consumed_at:null;writeItemCache(String(item.meal_id||key.slice(key.indexOf('::')+2)),rows,owner)}
+        if(item){item.consumed=!!entry.consumed;item.consumed_at=entry.consumed?entry.consumed_at:null;if(entry.consumed&&Number.isFinite(Number(entry.actual_quantity_g)))item.actual_consumed_quantity_g=Number(entry.actual_quantity_g);else if(!entry.consumed)delete item.actual_consumed_quantity_g;writeItemCache(String(item.meal_id||key.slice(key.indexOf('::')+2)),rows,owner)}
       }
     }
   }
-  function queuePending(item,next,userId=uid(),queuedAt=new Date().toISOString(),expectedPrevious=undefined){
+  function queuePending(item,next,userId=uid(),queuedAt=new Date().toISOString(),expectedPrevious=undefined,actualQuantityG=null){
     const queue=readPending(userId);const id=String(item.id);
     // If another operation changed this item while a request was in flight, keep
     // that newer queue entry instead of overwriting it with an older failed request.
@@ -61,7 +62,7 @@
       if(uid()===userId)notifySync('pending','Hay un cambio de consumo más reciente pendiente de sincronización.',userId);
       return true;
     }
-    queue[id]={consumed:!!next,consumed_at:next?new Date(queuedAt).toISOString():null,queued_at:String(queuedAt),meal_id:String(item.meal_id||'')};
+    queue[id]={consumed:!!next,consumed_at:next?new Date(queuedAt).toISOString():null,queued_at:String(queuedAt),meal_id:String(item.meal_id||''),...(next&&Number.isFinite(Number(actualQuantityG))?{actual_quantity_g:Number(actualQuantityG)}:{})};
     if(!writePending(queue,userId)){if(uid()===userId)notifySync('error','No se pudo guardar localmente el cambio pendiente de consumo.',userId);return false}
     if(uid()===userId)notifySync('pending',navigator.onLine?'Cambio de consumo pendiente de sincronización.':'Sin conexión: el cambio quedó guardado en este dispositivo.',userId);
     return true;
@@ -81,7 +82,8 @@
             // Read the latest value only after acquiring the per-item lock.
             const before=readPending(owner);const entry=before[id];
             if(!entry)return {state:'already-removed'};
-            const result=await window.AgendaNutritionData.setMealItemConsumed(id,!!entry.consumed,entry.consumed_at,entry.queued_at,owner);
+            const actualQuantityG=entry.actual_quantity_g!==undefined&&Number.isFinite(Number(entry.actual_quantity_g))?Number(entry.actual_quantity_g):null;
+            const result=await window.AgendaNutritionData.setMealItemConsumed(id,!!entry.consumed,entry.consumed_at,entry.queued_at,owner,actualQuantityG);
             if(uid()!==owner)return {state:'account-changed'};
             if(result?.ok===false||result?.skipped)throw new Error('Supabase no confirmó el cambio.');
             // The row can be saved even if the history upsert failed; do not drop its retry.
@@ -168,6 +170,7 @@
         const raw=await window.AgendaNutritionData?.loadMealItems?.(String(mealId),owner) || [];
         if(uid()!==owner)throw new Error('La cuenta activa cambió durante la recuperación de los alimentos.');
         const pending=readPending(owner);
+        const cachedById=new Map(readItemCache(mealId,owner).map(item=>[String(item.id),item]));
         let items=(Array.isArray(raw)?raw:[]).map(item=>{
           const queued=pending[String(item.id)];
           const hasServerState=typeof item.consumed==='boolean';
@@ -182,7 +185,10 @@
           const queuedToday=!!queued?.consumed&&sameDay;
           const serverToday=!!item.consumed&&sameDay;
           const consumed=queued?(queuedToday): (hasServerState?serverToday:readFallback(item.id,owner));
-          return {...item,persisted:true,consumed,consumed_at:consumed?stamp:null};
+          const cached=cachedById.get(String(item.id));
+          const actual=queued&&queued.actual_quantity_g!==undefined?Number(queued.actual_quantity_g):Number(cached?.actual_consumed_quantity_g);
+          const withActual=consumed&&Number.isFinite(actual)?{actual_consumed_quantity_g:actual}:{};
+          return {...item,...withActual,persisted:true,consumed,consumed_at:consumed?stamp:null};
         });
         // Una respuesta online vacía es autoritativa: no resucitamos alimentos
         // que fueron eliminados y permanecen solo en una copia local antigua.
@@ -232,7 +238,7 @@
     host.innerHTML=`
       <div class="nutrition-consumption-head">
         <div><strong>🍽️ Alimentos de esta comida</strong><span>${info.consumed}/${info.total} consumidos</span></div>
-        <button type="button" class="nutrition-consumption-all" data-consumption-action="toggle-all" ${items.some(item=>!item.__fallback&&grams(item)===null)?'disabled title="Hay alimentos sin equivalencia fiable a gramos. Corregilos primero."':''}>${info.consumed===info.total?'↺ Marcar ninguno':'✓ Marcar todos'}</button>
+        <button type="button" class="nutrition-consumption-all" data-consumption-action="toggle-all">${info.consumed===info.total?'↺ Marcar ninguno':'✓ Registrar comida'}</button>
       </div>
       <div class="nutrition-consumption-list">
         ${items.map((item,i)=>{
@@ -244,25 +250,26 @@
           const carbs=Number(item.carbs_per_100g)||0;
           const fat=Number(item.fat_per_100g)||0;
           const weight=item.__fallback?null:grams(item);
-          const valid=item.__fallback||weight!==null;
-          const factor=item.__fallback?1:(weight===null?0:weight/100);
+          const actual=Number(item.actual_consumed_quantity_g);
+          const hasActual=checked&&Number.isFinite(actual)&&actual>=0;
+          const factor=item.__fallback?1:(hasActual?actual/100:(weight===null?0:weight/100));
           const prep=item.preparation_state&&item.preparation_state!=='unspecified'?(item.preparation_state==='raw'?' · Crudo':item.preparation_state==='cooked'?' · Cocido':' · Preparado'):'';
           const qtyLabel=item.__fallback?'Plan completo':`${fmt(qty)} ${esc(unit)}${weight!==null?` (≈ ${fmt(weight)} g)`:''}${prep}`;
           const missing=new Set(missingMetrics(item));
-          const plannedMacros=valid?[
+          const plannedMacros=(!item.__fallback&&weight===null&&!hasActual)?'Sin equivalencia confirmada a gramos. Podés ingresar manualmente lo que consumiste.': [
             missing.has('calories')?'Calorías: dato faltante':`${fmt(calories*factor)} kcal`,
             missing.has('protein')?'Proteínas: dato faltante':`P ${fmt(protein*factor)} g`,
             missing.has('carbs')?'Carbohidratos: dato faltante':`C ${fmt(carbs*factor)} g`,
             missing.has('fat')?'Grasas: dato faltante':`G ${fmt(fat*factor)} g`
-          ].join(' · ')+(missing.size?' · Datos incompletos':''):'No calculable: falta una equivalencia fiable a gramos.';
+          ].join(' · ')+(missing.size?' · Datos incompletos':'');
           const sourceLabel=String(item.data_source_label||item.sourceLabel||'').trim();
           const macroLabel=checked
-            ? `${plannedMacros}${sourceLabel?` · Procedencia: ${esc(sourceLabel)}`:''}`
+            ? `${hasActual?`${fmt(actual)} g realmente consumidos · `:''}${plannedMacros}${sourceLabel?` · Procedencia: ${esc(sourceLabel)}`:''}`
             : `${qtyLabel} · ${plannedMacros}${sourceLabel?` · Procedencia: ${esc(sourceLabel)}`:''} · Pendiente`;
           return `<div class="nutrition-consumption-item ${checked?'is-consumed':''}">
             <span class="nutrition-consumption-check" aria-hidden="true">${checked?'✓':''}</span>
             <span class="nutrition-consumption-name"><strong>${esc(item.name||'Alimento')}</strong><small>${macroLabel}</small></span>
-            <button type="button" class="nutrition-consumption-toggle" data-consumption-index="${i}" aria-pressed="${checked?'true':'false'}" ${valid?'':'disabled title="Definí la equivalencia a gramos antes de registrar el consumo."'}>${checked?'✓ Consumido':'○ Consumir'}</button>
+            <button type="button" class="nutrition-consumption-toggle" data-consumption-index="${i}" aria-pressed="${checked?'true':'false'}">${checked?'✓ Consumido':'○ Consumir'}</button>
           </div>`;
         }).join('')}
       </div>`;
@@ -288,7 +295,7 @@
     });
   }
 
-  async function persistItemConsumption(item,next,owner=uid()){
+  async function persistItemConsumption(item,next,owner=uid(),actualQuantityG=null){
     if(uid()!==owner)throw new Error('La cuenta activa cambió antes de sincronizar el consumo.');
     if(!(item.persisted&&item.id)){if(item.id)writeFallback(item.id,!!next,owner);return {ok:true,local:true}}
     return withItemSyncLock(owner,item.id,async()=>{
@@ -299,11 +306,11 @@
         try{
           const save=window.AgendaNutritionData?.setMealItemConsumed;
           if(typeof save!=='function')throw new Error('No está disponible el guardado del estado de consumo.');
-          const result=await save(item.id,!!next,null,operationStartedAt,owner);
+          const result=await save(item.id,!!next,null,operationStartedAt,owner,actualQuantityG);
           if(uid()!==owner)throw new Error('La cuenta cambió durante el guardado del consumo; el cambio seguirá pendiente para la cuenta original.');
           if(result?.ok===false||result?.skipped)throw new Error('No se pudo confirmar el guardado del estado de consumo.');
           if(result?.historyOk===false){
-            if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart))throw new Error(`El consumo se guardó, pero no se pudo conservar un reintento del historial: ${result.historyError||'error de historial'}`);
+            if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG))throw new Error(`El consumo se guardó, pero no se pudo conservar un reintento del historial: ${result.historyError||'error de historial'}`);
             notifySync('warning',`Consumo guardado; el historial sigue pendiente y se reintentará. Revisá sql/07-nutrition-advanced.sql. ${result.historyError||''}`.trim(),owner);
             return {ok:true,pending:true,historyPending:true};
           }
@@ -318,41 +325,78 @@
           if(!Object.keys(readPending(owner)).length)notifySync('saved','Consumo sincronizado con tu cuenta.',owner);
           return {ok:true};
         }catch(err){
-          if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart))throw err;
+          if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG))throw err;
           return {ok:true,pending:true,error:err};
         }
       }
-      if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart))throw new Error('No se pudo guardar el cambio sin conexión.');
+      if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG))throw new Error('No se pudo guardar el cambio sin conexión.');
       return {ok:true,pending:true};
     });
   }
 
-  async function toggleItem(card,item,next){
+  async function toggleItem(card,item,next,actualQuantityG=null){
     const owner=uid();
     const previous=!!item.consumed;
     const previousAt=item.consumed_at||null;
+    const previousActual=item.actual_consumed_quantity_g;
     item.consumed=!!next;
     item.consumed_at=item.consumed?new Date().toISOString():null;
+    if(item.consumed&&actualQuantityG!==null&&actualQuantityG!==undefined&&Number.isFinite(Number(actualQuantityG))){item.actual_consumed_quantity_g=Number(actualQuantityG);delete item.consumption_history;}
+    else if(!item.consumed){delete item.actual_consumed_quantity_g;delete item.consumption_history;}
     renderCardItems(card,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[]);
     writeItemCache(card.dataset.mealId,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[],owner);
     setPanelBusy(card,true);
     emitChange({mealId:String(card.dataset.mealId||''),itemId:item.id?String(item.id):null,item:{...item},consumed:item.consumed});
     try{
-      await persistItemConsumption(item,item.consumed,owner);
-      if(uid()!==owner)return;
+      await persistItemConsumption(item,item.consumed,owner,actualQuantityG);
+      if(uid()!==owner)return false;
     }catch(err){
-      if(uid()!==owner)return;
+      if(uid()!==owner)return false;
       item.consumed=previous;
       item.consumed_at=previousAt;
+      if(previousActual!==undefined)item.actual_consumed_quantity_g=previousActual;else delete item.actual_consumed_quantity_g;
       if(item.id){if(item.persisted)clearFallback(item.id,owner);else writeFallback(item.id,previous,owner)}
       renderCardItems(card,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[]);
       writeItemCache(card.dataset.mealId,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[],owner);
       emitChange({mealId:String(card.dataset.mealId||''),itemId:item.id?String(item.id):null,item:{...item},consumed:previous,rollback:true});
       console.warn('No se pudo guardar el estado consumido:',err);
       try{window.showToast?.('No se pudo guardar el estado de consumo. Se revirtió el cambio.')}catch(_){ }
+      return false;
     }finally{
       setPanelBusy(card,false);
     }
+    return true;
+  }
+
+  async function saveActualQuantities(mealId,entries){
+    const owner=uid();
+    const id=String(mealId||'');
+    if(!id||!Array.isArray(entries))throw new Error('No se pudo identificar la comida que querés registrar.');
+    const card=[...document.querySelectorAll('#mealList .meal-card[data-meal-id]')].find(node=>String(node.dataset.mealId)===id);
+    if(!card)throw new Error('La comida ya no está disponible en la lista. Actualizá Alimentación e intentá nuevamente.');
+    const items=await getItems(id);
+    if(uid()!==owner)throw new Error('La cuenta activa cambió; no se guardó el consumo.');
+    const byId=new Map(items.map(item=>[String(item.id),item]));
+    let saved=0,failed=0;
+    for(const entry of entries){
+      if(uid()!==owner)throw new Error('La cuenta activa cambió durante el registro.');
+      const item=byId.get(String(entry?.itemId||''));
+      if(!item)continue;
+      if(item.__fallback){
+        if(entry?.registerFull&&!item.consumed){if(await toggleItem(card,item,true,null))saved++;else failed++;}
+        else if(entry?.quantityG===0&&item.consumed){if(await toggleItem(card,item,false,null))saved++;else failed++;}
+        continue;
+      }
+      const amount=Number(entry?.quantityG);
+      if(!Number.isFinite(amount)||amount<0||amount>50000){failed++;continue;}
+      const next=amount>0;
+      const previousAmount=Number(item.actual_consumed_quantity_g);
+      const alreadySame=next&&item.consumed&&Number.isFinite(previousAmount)&&Math.abs(previousAmount-amount)<0.0001;
+      if(alreadySame||(!next&&!item.consumed))continue;
+      const ok=await toggleItem(card,item,next,next?amount:null);
+      if(ok)saved++;else failed++;
+    }
+    return {ok:failed===0,saved,failed};
   }
 
   async function toggleAll(card,items,next){
@@ -381,12 +425,27 @@
     if(!list)return;
     const owner=uid();
     const cards=[...list.querySelectorAll('.meal-card[data-meal-id]')];
+    let historyByItem=new Map();
+    try{
+      const rows=await window.AgendaNutritionData?.loadConsumptionHistory?.(1)||[];
+      if(uid()!==owner)return;
+      historyByItem=new Map((Array.isArray(rows)?rows:[]).filter(row=>row?.meal_item_id).map(row=>[String(row.meal_item_id),row]));
+    }catch(_){/* El panel sigue disponible cuando el historial no está accesible. */}
     for(const card of cards){
       if(uid()!==owner)return;
       const mealId=String(card.dataset.mealId||'');
       if(!mealId)continue;
       const items=await getItems(mealId);
       if(uid()!==owner)return;
+      items.forEach(item=>{
+        const history=historyByItem.get(String(item.id));
+        if(history&&item.consumed){
+          item.consumption_history=history;
+          if(String(history.unit||'').toLowerCase()==='g'&&Number.isFinite(Number(history.quantity)))item.actual_consumed_quantity_g=Number(history.quantity);
+          else delete item.actual_consumed_quantity_g;
+        }else if(!item.consumed){delete item.consumption_history;delete item.actual_consumed_quantity_g;}
+      });
+      writeItemCache(mealId,items,owner);
       if(items.length)renderCardItems(card,items);
       else card.querySelector('.nutrition-consumption-panel')?.remove();
     }
@@ -447,5 +506,5 @@
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
-  window.AgendaNutritionConsumption={refresh:schedule,invalidate,flushPending};
+  window.AgendaNutritionConsumption={refresh:schedule,invalidate,flushPending,getItems,saveActualQuantities};
 })();

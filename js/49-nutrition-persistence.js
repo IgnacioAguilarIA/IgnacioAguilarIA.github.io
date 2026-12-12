@@ -513,11 +513,23 @@
     return `${map.year}-${map.month}-${map.day}`;
   }
 
-  function historySnapshot(item,meal,consumedAt,ownerUid=currentUserId()){
-    const qty=Math.max(0,num(item?.quantity));
-    const grams=text(item?.unit)==='plan'?null:weightInGrams(item,qty);
-    if(text(item?.unit)!=='plan'&&grams===null)throw new Error(`No se puede registrar el historial de “${text(item?.name)||'este alimento'}”: falta una conversión fiable a gramos.`);
-    const factor=text(item?.unit)==='plan'?1:grams/100;
+  function historySnapshot(item,meal,consumedAt,ownerUid=currentUserId(),actualQuantityG=null){
+    const plannedQuantity=Math.max(0,num(item?.quantity));
+    const plannedUnit=text(item?.unit)||'g';
+    const hasActual=actualQuantityG!==null&&actualQuantityG!==undefined&&Number.isFinite(Number(actualQuantityG));
+    const actual=Math.max(0,Number(actualQuantityG));
+    const qty=hasActual?actual:plannedQuantity;
+    const unit=hasActual?'g':plannedUnit;
+    const grams=hasActual?actual:(plannedUnit==='plan'?null:weightInGrams(item,qty));
+    if(!hasActual&&plannedUnit!=='plan'&&grams===null)throw new Error(`No se puede registrar el historial de “${text(item?.name)||'este alimento'}”: falta una conversión fiable a gramos.`);
+    const factor=hasActual?actual/100:(plannedUnit==='plan'?1:grams/100);
+    const snapshot={...item,quantity:qty,unit,consumed:true,consumed_at:consumedAt};
+    if(hasActual){
+      snapshot.planned_quantity=plannedQuantity;
+      snapshot.planned_unit=plannedUnit;
+      snapshot.consumed_quantity_g=actual;
+      snapshot.consumed_unit='g';
+    }
     return {
       user_id:ownerUid,
       consumed_date:dateKeyInCordoba(consumedAt),
@@ -529,16 +541,16 @@
       food_name:text(item?.name)||'Alimento',
       brand:text(item?.brand),
       quantity:qty,
-      unit:text(item?.unit)||'g',
+      unit,
       calories:Math.round(num(item?.calories_per_100g)*factor*10)/10,
       protein_g:Math.round(num(item?.protein_per_100g)*factor*10)/10,
       carbs_g:Math.round(num(item?.carbs_per_100g)*factor*10)/10,
       fat_g:Math.round(num(item?.fat_per_100g)*factor*10)/10,
-      item_snapshot:{...item,consumed:true,consumed_at:consumedAt}
+      item_snapshot:snapshot
     };
   }
 
-  async function recordConsumptionHistory(item,consumedAt=item?.consumed_at,expectedUid=null){
+  async function recordConsumptionHistory(item,consumedAt=item?.consumed_at,expectedUid=null,actualQuantityG=null,preserveExisting=true){
     const uid=currentUserId();
     if(!uid||!item?.id||!consumedAt)return {ok:false,skipped:true};
     if(expectedUid&&expectedUid!==uid)throw new Error('La cuenta activa cambió; el historial no se modificó.');
@@ -551,9 +563,16 @@
       meal=data||null;
     }
     assertSameUser(uid);
-    const row=historySnapshot(item,meal,consumedAt,uid);
+    const consumedDate=dateKeyInCordoba(consumedAt);
+    if(preserveExisting&&consumedDate){
+      const {data:existing,error:existingError}=await c.from('nutrition_consumption_history').select('id').eq('user_id',uid).eq('meal_item_id',String(item.id)).eq('consumed_date',consumedDate).maybeSingle();
+      if(existingError)throw existingError;
+      assertSameUser(uid);
+      if(existing)return {ok:true,date:consumedDate,existing:true};
+    }
+    const row=historySnapshot(item,meal,consumedAt,uid,actualQuantityG);
     if(!row.consumed_date||!row.meal_item_id)return {ok:false,skipped:true};
-    const {error}=await c.from('nutrition_consumption_history').upsert(row,{onConflict:'user_id,meal_item_id,consumed_date'});
+    const {error}=await c.from('nutrition_consumption_history').upsert(row,{onConflict:'user_id,meal_item_id,consumed_date',ignoreDuplicates:preserveExisting});
     if(error)throw error;
     assertSameUser(uid);
     return {ok:true,date:row.consumed_date};
@@ -568,13 +587,132 @@
     const rangeDays=Math.max(1,Math.min(365,Number(days)||30));
     const start=new Date(Date.UTC(y,m-1,d-(rangeDays-1)));
     const since=`${start.getUTCFullYear()}-${String(start.getUTCMonth()+1).padStart(2,'0')}-${String(start.getUTCDate()).padStart(2,'0')}`;
-    const {data,error}=await c.from('nutrition_consumption_history').select('id,consumed_date,meal_title,meal_type,meal_time,food_name,brand,quantity,unit,calories,protein_g,carbs_g,fat_g,item_snapshot,created_at').eq('user_id',uid).gte('consumed_date',since).lte('consumed_date',today).order('consumed_date',{ascending:false}).order('created_at',{ascending:false}).limit(1500);
+    const {data,error}=await c.from('nutrition_consumption_history').select('id,consumed_date,meal_id,meal_item_id,meal_title,meal_type,meal_time,food_name,brand,quantity,unit,calories,protein_g,carbs_g,fat_g,item_snapshot,created_at').eq('user_id',uid).gte('consumed_date',since).lte('consumed_date',today).order('consumed_date',{ascending:false}).order('created_at',{ascending:false}).limit(1500);
     if(error)throw error;
     assertSameUser(uid);
     return Array.isArray(data)?data:[];
   }
 
-  async function setMealItemConsumed(itemId,consumed,requestedConsumedAt=null,changedAt=new Date().toISOString(),expectedUid=null){
+  // E93: registra alimentos consumidos fuera de la planificación semanal.
+  // Usa nutrition_consumption_history con identificadores sintéticos namespaced;
+  // no crea nutrition_meals ni nutrition_meal_items y, por tanto, no altera el plan.
+  const ADDITIONAL_GROUP_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  function additionalPrefix(groupId){return `additional:${String(groupId)}:`}
+  function additionalMetric(food,key){
+    const fields={calories:['calories_per_100g','calories'],protein:['protein_per_100g','protein'],carbs:['carbs_per_100g','carbs'],fat:['fat_per_100g','fat']};
+    for(const field of fields[key]){
+      const value=food?.[field];
+      if(value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value)))return Math.max(0,Number(value));
+    }
+    return 0;
+  }
+  function additionalMissingFields(food){
+    const raw=Array.isArray(food?.nutritionMissing)?food.nutritionMissing:(Array.isArray(food?.nutrition_missing_fields)?food.nutrition_missing_fields:[]);
+    const values=raw.map(text).filter(Boolean);
+    const missing=new Set(typeof missingMacroMetrics==='function'?missingMacroMetrics(food):[]);
+    const aliases={calories:['caloria','calorias','calorie','calories','energia','energy','kcal'],protein:['proteina','proteinas','protein','proteins'],carbs:['carbohidrato','carbohidratos','carbohydrate','carbohydrates','carbs'],fat:['grasa','grasas','fat','fats']};
+    const normalized=values.map(normalizedMissingToken);
+    Object.entries(aliases).forEach(([key,names])=>{if(normalized.some(value=>names.some(alias=>value===alias||value.startsWith(alias+' ')||value.includes(' '+alias+' ')||value.endsWith(' '+alias))))missing.add(key)});
+    const labels={calories:'calorías',protein:'proteínas',carbs:'carbohidratos',fat:'grasas'};
+    MACRO_KEYS_FOR_ADDITIONAL.forEach(key=>{if(missing.has(key)&&!values.some(value=>normalizedMissingToken(value).includes(normalizedMissingToken(labels[key]))))values.push(labels[key])});
+    return [...new Set(values)];
+  }
+  const MACRO_KEYS_FOR_ADDITIONAL=['calories','protein','carbs','fat'];
+
+  async function saveAdditionalConsumption(input={}){
+    const uid=currentUserId();
+    if(!uid)throw new Error('Iniciá sesión para registrar una comida adicional.');
+    if(input.expectedUid&&String(input.expectedUid)!==uid)throw new Error('La cuenta activa cambió; no se guardó el consumo adicional.');
+    const groupId=text(input.groupId);
+    if(!ADDITIONAL_GROUP_RE.test(groupId))throw new Error('El identificador de la comida adicional no es válido.');
+    const title=text(input.title).slice(0,100)||'Comida adicional';
+    const items=Array.isArray(input.items)?input.items:[];
+    if(!items.length)throw new Error('Agregá al menos un alimento antes de guardar.');
+    const date=dateKeyInCordoba(new Date());
+    if(!date)throw new Error('No se pudo determinar la fecha local del consumo.');
+    const c=await client();assertSameUser(uid);
+    const prefix=additionalPrefix(groupId);
+    const {data:existing,error:readError}=await c.from('nutrition_consumption_history')
+      .select('id,meal_item_id').eq('user_id',uid).eq('consumed_date',date).like('meal_item_id',`${prefix}%`);
+    if(readError)throw readError;
+    assertSameUser(uid);
+    const seen=new Set();
+    const rows=items.map(entry=>{
+      const itemId=text(entry?.itemId);
+      if(!ADDITIONAL_GROUP_RE.test(itemId))throw new Error('Uno de los alimentos tiene un identificador inválido.');
+      if(seen.has(itemId))throw new Error('Hay alimentos duplicados en el formulario.');
+      seen.add(itemId);
+      const grams=Number(entry?.quantityG);
+      if(!Number.isFinite(grams)||grams<=0||grams>50000)throw new Error(`La cantidad de ${text(entry?.food?.name)||'un alimento'} debe ser mayor que 0 y no superar 50.000 g.`);
+      const food=entry?.food&&typeof entry.food==='object'?entry.food:{};
+      const name=text(food.name||food.food_name);
+      if(!name)throw new Error('Hay un alimento sin nombre. Volvé a seleccionarlo.');
+      const missing=additionalMissingFields(food);
+      const per100={calories:additionalMetric(food,'calories'),protein:additionalMetric(food,'protein'),carbs:additionalMetric(food,'carbs'),fat:additionalMetric(food,'fat')};
+      const factor=grams/100;
+      const macro=(key)=>Math.round(per100[key]*factor*10)/10;
+      const mealItemId=`${prefix}${itemId}`;
+      const snapshot={
+        entry_type:'additional_consumption',additional_group_id:groupId,additional_item_id:itemId,
+        name,food_name:name,brand:text(food.brand),quantity:grams,unit:'g',quantity_in_grams:grams,
+        consumed_quantity_g:grams,consumed_unit:'g',
+        calories_per_100g:per100.calories,protein_per_100g:per100.protein,carbs_per_100g:per100.carbs,fat_per_100g:per100.fat,
+        nutrition_missing_fields:missing,nutrition_quality_status:text(food.nutritionQualityStatus||food.nutrition_quality_status)||(missing.length?'incomplete':'legacy_unverified'),
+        preparation_state:text(food.preparationState||food.preparation_state)||'unspecified',
+        source:text(food.sourceType||food.source)||'unknown',sourceLabel:text(food.sourceLabel||food.data_source_label||food.source)||'Origen no registrado',
+        sourceUrl:text(food.sourceUrl||food.source_url),catalog_id:food.catalogId||food.catalog_id||null,user_food_id:food.userFoodId||food.user_food_id||null,
+        consumed_date:date,meal_title:title
+      };
+      return {
+        user_id:uid,consumed_date:date,meal_id:'',meal_item_id:mealItemId,meal_title:title,meal_type:'',meal_time:null,
+        food_name:name,brand:text(food.brand),quantity:grams,unit:'g',
+        calories:missing.some(value=>normalizedMissingToken(value).includes('caloria'))?0:macro('calories'),
+        protein_g:missing.some(value=>normalizedMissingToken(value).includes('proteina'))?0:macro('protein'),
+        carbs_g:missing.some(value=>normalizedMissingToken(value).includes('carbohidrato'))?0:macro('carbs'),
+        fat_g:missing.some(value=>normalizedMissingToken(value).includes('grasa'))?0:macro('fat'),
+        item_snapshot:snapshot
+      };
+    });
+    if(!rows.length)throw new Error('Agregá al menos un alimento antes de guardar.');
+    assertSameUser(uid);
+    const {error:upsertError}=await c.from('nutrition_consumption_history').upsert(rows,{onConflict:'user_id,meal_item_id,consumed_date'});
+    if(upsertError)throw upsertError;
+    assertSameUser(uid);
+    const activeIds=new Set(rows.map(row=>row.meal_item_id));
+    const stale=(Array.isArray(existing)?existing:[]).filter(row=>!activeIds.has(String(row.meal_item_id))).map(row=>String(row.id)).filter(Boolean);
+    if(stale.length){
+      assertSameUser(uid);
+      const {error:deleteError}=await c.from('nutrition_consumption_history').delete().eq('user_id',uid).in('id',stale);
+      if(deleteError)throw new Error(`Los alimentos se guardaron, pero no se pudieron quitar ${stale.length} elemento(s) que eliminaste: ${deleteError.message||deleteError}`);
+      assertSameUser(uid);
+    }
+    try{document.dispatchEvent(new CustomEvent('agenda:nutrition-additional-consumption-changed',{detail:{groupId,date,userId:uid}}))}catch(_){ }
+    return {ok:true,groupId,date,saved:rows.length,removed:stale.length};
+  }
+
+  async function deleteAdditionalConsumption(groupId,expectedUid=null){
+    const uid=currentUserId();
+    if(!uid)throw new Error('Iniciá sesión para eliminar una comida adicional.');
+    if(expectedUid&&String(expectedUid)!==uid)throw new Error('La cuenta activa cambió; no se eliminó el registro.');
+    const id=text(groupId);
+    if(!ADDITIONAL_GROUP_RE.test(id))throw new Error('El identificador de la comida adicional no es válido.');
+    const date=dateKeyInCordoba(new Date());
+    const c=await client();assertSameUser(uid);
+    const {data:rows,error:readError}=await c.from('nutrition_consumption_history').select('id')
+      .eq('user_id',uid).eq('consumed_date',date).like('meal_item_id',`${additionalPrefix(id)}%`);
+    if(readError)throw readError;
+    assertSameUser(uid);
+    const ids=(Array.isArray(rows)?rows:[]).map(row=>String(row.id||'')).filter(Boolean);
+    if(ids.length){
+      const {error}=await c.from('nutrition_consumption_history').delete().eq('user_id',uid).in('id',ids);
+      if(error)throw error;
+      assertSameUser(uid);
+    }
+    try{document.dispatchEvent(new CustomEvent('agenda:nutrition-additional-consumption-changed',{detail:{groupId:id,date,userId:uid,deleted:true}}))}catch(_){ }
+    return {ok:true,deleted:ids.length,date};
+  }
+
+  async function setMealItemConsumed(itemId,consumed,requestedConsumedAt=null,changedAt=new Date().toISOString(),expectedUid=null,actualQuantityG=null){
     const uid=currentUserId();
     if(!uid||!itemId)return {ok:false,skipped:true};
     if(expectedUid&&expectedUid!==uid)throw new Error('La cuenta activa cambió; el consumo quedó pendiente para la cuenta original.');
@@ -585,14 +723,19 @@
     if(!before)throw new Error('No se encontró ese alimento dentro de la cuenta activa.');
     assertSameUser(uid);
     const next=Boolean(consumed);
-    if(next&&text(before.unit)!=='plan'&&weightInGrams(before)===null)throw new Error(`No se puede marcar “${text(before.name)||'este alimento'}” como consumido hasta definir una conversión fiable a gramos.`);
+    let actualGrams=null;
+    if(next&&actualQuantityG!==null&&actualQuantityG!==undefined){
+      actualGrams=Number(actualQuantityG);
+      if(!Number.isFinite(actualGrams)||actualGrams<=0||actualGrams>50000)throw new Error('La cantidad real debe ser mayor que 0 y no superar 50.000 g.');
+    }
+    if(next&&actualGrams===null&&text(before.unit)!=='plan'&&weightInGrams(before)===null)throw new Error(`No se puede marcar “${text(before.name)||'este alimento'}” como consumido hasta definir una conversión fiable a gramos.`);
     const consumedAt=next?(text(requestedConsumedAt)||text(changedAt)||new Date().toISOString()):null;
     const {data,error}=await c.from('nutrition_meal_items').update({consumed:next,consumed_at:consumedAt}).eq('id',String(itemId)).eq('user_id',uid).select('*').single();
     if(error)throw error;
     if(currentUserId()!==uid)throw new Error('El estado de consumo se actualizó, pero la cuenta cambió antes de confirmar el historial. Volvé a iniciar sesión en la cuenta original para reintentar.');
     let historyOk=true,historyError=null;
     try{
-      if(next)await recordConsumptionHistory(data||{...{},id:String(itemId),consumed_at:consumedAt},consumedAt,uid);
+      if(next)await recordConsumptionHistory(data||{...{},id:String(itemId),consumed_at:consumedAt},consumedAt,uid,actualGrams,false);
       else{
         const changedDate=dateKeyInCordoba(changedAt||new Date());
         assertSameUser(uid);
@@ -660,6 +803,15 @@
       calories_per_100g:value('calories',total.calories*per100),protein_per_100g:value('protein',total.protein*per100),carbs_per_100g:value('carbs',total.carbs*per100),fat_per_100g:value('fat',total.fat*per100),fiber_per_100g:value('fiber',total.fiber*per100),unknownMetrics:[...unknownMetrics]};
   }
 
+  async function recipeCreationFingerprint(row){
+    const cryptoApi=(typeof globalThis!=='undefined'&&globalThis.crypto)||window.crypto;
+    const Encoder=(typeof TextEncoder!=='undefined'?TextEncoder:(typeof globalThis!=='undefined'?globalThis.TextEncoder:null));
+    if(!cryptoApi?.subtle?.digest||typeof Encoder!=='function')throw new Error('Este navegador no permite confirmar un reintento seguro. Actualizá el navegador e intentá nuevamente.');
+    const bytes=new Encoder().encode(JSON.stringify(row));
+    const digest=await cryptoApi.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');
+  }
+
   async function saveRecipe(recipe){
     const uid=currentUserId();if(!uid)throw new Error('Iniciá sesión para guardar recetas.');
     const name=text(recipe?.name);const ingredients=(Array.isArray(recipe?.ingredients)?recipe.ingredients:[]).filter(x=>x&&num(x.quantity)>0).map(x=>({...x,consumed:false,consumed_at:null}));
@@ -680,7 +832,40 @@
     const row={user_id:uid,name,notes:text(recipe?.notes),servings:Math.max(0.1,num(recipe?.servings)||1),ingredients,instructions,prep_time_minutes:prepTime,cook_time_minutes:cookTime,parent_recipe_id:parentRecipeId,total_weight_g:totals.total_weight_g,finished_weight_g:totals.finished_weight_g,calories_per_100g:totals.calories_per_100g,protein_per_100g:totals.protein_per_100g,carbs_per_100g:totals.carbs_per_100g,fat_per_100g:totals.fat_per_100g,fiber_per_100g:totals.fiber_per_100g};
     const id=text(recipe?.id);
     if(id){const {data,error}=await c.from('nutrition_recipes').update({...row,updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',uid).select('*').single();if(error)throw error;assertSameUser(uid);return {ok:true,recipe:data,totals,userId:uid}}
-    const {data,error}=await c.from('nutrition_recipes').insert(row).select('*').single();if(error)throw error;assertSameUser(uid);return {ok:true,recipe:data,totals,userId:uid};
+
+    // Las creaciones nuevas deben llevar una clave estable para que un reintento
+    // después de una respuesta perdida no genere una segunda fila.
+    const operationKey=text(recipe?.operationKey??recipe?.operation_key);
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(operationKey)){
+      throw new Error('No se pudo identificar este guardado con una clave estable. Cerrá y volvé a abrir el formulario de receta para generar una clave nueva.');
+    }
+    const fingerprint=await recipeCreationFingerprint(row);
+    assertSameUser(uid);
+    const insertRow={...row,creation_request_id:operationKey,creation_request_fingerprint:fingerprint};
+    let data=null,error=null;
+    try{
+      const result=await c.from('nutrition_recipes').insert(insertRow).select('*').single();
+      data=result?.data||null;error=result?.error||null;
+    }catch(err){error=err;}
+    if(error){
+      // La consulta cubre tanto conflictos devueltos por PostgREST como
+      // excepciones de red cuando PostgreSQL pudo haber confirmado el INSERT.
+      let existing=null,lookupError=null;
+      try{
+        const lookup=await c.from('nutrition_recipes').select('*').eq('user_id',uid).eq('creation_request_id',operationKey).maybeSingle();
+        existing=lookup?.data||null;lookupError=lookup?.error||null;
+      }catch(err){lookupError=err;}
+      if(!lookupError&&existing){
+        assertSameUser(uid);
+        if(String(existing.creation_request_fingerprint||'')!==fingerprint){
+          throw new Error('Este intento de guardado ya se usó con otro contenido. Revisá “Mis recetas” antes de volver a crearla; no se generó otra receta.');
+        }
+        return {ok:true,recipe:existing,totals,userId:uid,replayed:true};
+      }
+      throw error;
+    }
+    assertSameUser(uid);
+    return {ok:true,recipe:data,totals,userId:uid,replayed:false};
   }
 
   function createRecipeOperationKey(){
@@ -1056,6 +1241,8 @@
     setMealItemConsumed,
     recordConsumptionHistory,
     loadConsumptionHistory,
+    saveAdditionalConsumption,
+    deleteAdditionalConsumption,
     loadNutritionQualityReport,
     markUserFoodVerified,
     applyNutritionLabelTranscription,
