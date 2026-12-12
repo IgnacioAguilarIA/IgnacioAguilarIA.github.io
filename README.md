@@ -1,40 +1,47 @@
-# AgendaFICH E87.6 — Etapa 3: rediseño visual del panel principal de Alimentación
+# AgendaFICH E93 — Parte 2: registro de comidas adicionales
 
-Esta entrega continúa desde E87.5, que fue probada manualmente por el usuario. Agrega una capa CSS visual aislada para jerarquía de cabecera, resumen diario, selector semanal, desplazamiento horizontal de tipos de comida y tarjetas. No modifica lógica, persistencia, Supabase ni Entrenamiento.
+**Versión acumulativa basada en E92.1 + Parte 2 E93.** Incluye el registro de gramos reales dentro de comidas planificadas y un bloque independiente para registrar comidas/alimentos adicionales que efectivamente se consumieron, pero no estaban en la dieta semanal.
 
-## E87.6 — Rediseño visual del panel diario
-- `css/163-nutrition-dashboard-redesign-e87-6.css`: capa visual limitada a `#nutritionPanel`, con estilos responsive para temas claro/oscuro, accesibilidad y controles táctiles.
-- `tests/nutrition-dashboard-redesign-e87-6.test.cjs`: controles estáticos de aislamiento, contrato y compatibilidad con E87.5.
-- `tests/e87_6_dashboard_redesign_browser_audit.py`: auditoría de navegador en ocho anchos y dos temas, con datos sintéticos.
-- `E87.6-VALIDACION.txt`: alcance y resultados de las pruebas.
+Para el detalle técnico, los controles, las pruebas y el checklist manual, leé `E93-VALIDACION.txt`. La integridad global está registrada en `E93-INTEGRIDAD.sha256`; los archivos protegidos de Entrenamiento y demás módulos estables están registrados en `E93-PROTEGIDOS.sha256`.
 
-No se cambian módulos JavaScript, HTML funcional existente, datos, cálculos, SQL ni Supabase. Los 278 archivos protegidos mantienen sus hashes.
+## E93 Parte 2: comidas adicionales
+- Agrega al final de Alimentación una sección **Comidas adicionales consumidas** y el botón **＋ Registrar comida**.
+- Permite crear un registro adicional con nombre, búsqueda de alimentos en tus catálogos y en Open Food Facts cuando está disponible, cantidades en gramos y cálculo previo de calorías, proteínas, carbohidratos y grasas.
+- Permite editar las cantidades/alimentos y eliminar una comida adicional completa.
+- Los adicionales se suman a los macros **consumidos**, pero nunca a los macros **planificados**, al contador de alimentos del plan ni a la dieta semanal.
+- Los registros se guardan como filas independientes de `nutrition_consumption_history`, con IDs propios y metadatos `entry_type=additional_consumption`. No se crean ni modifican filas de `nutrition_meals` o `nutrition_meal_items`.
+- La sección y el diálogo utilizan estilos aislados y los tokens de tema globales; no cambian estilos de Entrenamiento ni de otras secciones.
+- Los registros adicionales de esta entrega se asocian a la fecha actual de Argentina. Al consultar otro día de la semana, esos macros no se mezclan con el resumen del día seleccionado.
 
-## E87.5 — Panel principal compacto
+## Contenido acumulado de E92.1
 
-Esta entrega continúa desde E87.4, que ya fue probada por el usuario. El objetivo es reducir el espacio inicial de Alimentación manteniendo las funciones existentes y dejando Entrenamiento fuera del alcance.
+**Versión de trabajo basada en el paquete E87.11, con corrección visual E92.1.** Esta entrega implementa únicamente el registro ajustable de cantidades realmente consumidas dentro de las comidas planificadas. La dieta semanal conserva sus cantidades originales; el consumo real queda registrado en el historial nutricional existente.
 
-## E87.5 — Panel principal compacto
-- `js/100-nutrition-dashboard-compact-e87-5.js`: aplica el estado inicial plegado de «Más herramientas» y de los detalles completos de las comidas; conserva el modo explícito «Completa», los cambios manuales y las preferencias por cuenta.
-- `css/162-nutrition-dashboard-compact-e87-5.css`: oculta realmente el contenido de los desplegables cerrados para que no reserve espacio; todos los selectores quedan limitados a `#nutritionPanel`.
-- `tests/nutrition-dashboard-compact-e87-5.test.cjs`: prueba los contratos de carga, preferencias, alcance visual y hashes de los módulos compartidos.
-- `E87.5-VALIDACION.txt`: registra cambios, verificaciones y limitaciones.
+Para conocer el alcance, las comprobaciones, los límites y el checklist manual, leé `E92-VALIDACION.txt`.
 
-Los módulos existentes E13/E15/E18 se mantienen byte por byte iguales a E87.4. No se alteran los datos nutricionales, persistencia, Supabase, SQL ni Entrenamiento. Para ejecutar las pruebas nuevas y existentes: `node --test tests/*.test.cjs`.
+## Qué incluye E92 Parte 1
+- Al presionar **Consumir** o **Registrar comida** en una comida planificada se abre un diálogo con una fila por alimento y su cantidad planificada como referencia.
+- Se pueden ingresar los gramos realmente consumidos para cada alimento. `0 g` significa que ese alimento no se consumió.
+- El diálogo calcula calorías, proteínas, carbohidratos y grasas antes de guardar.
+- El historial guarda cantidades reales en gramos y una instantánea de la cantidad/unidad planificadas; no altera las filas del plan semanal.
+- Se puede reabrir una comida consumida y corregir sus cantidades.
+- El reintento offline conserva la cantidad real introducida.
 
-## Historial y contexto E87.3/E87.4
+La corrección E92.1 alinea el diálogo con los tokens reales del tema global (`--card`, `--card2`, `--line`, `--text`, `--muted`, etc.) y permite que cambie inmediatamente entre tema claro y oscuro, incluso mientras permanece abierto. También renueva la versión de caché del CSS.
+
+E93 incorpora la Parte 2 descrita arriba. No agrega migraciones SQL ni cambia el esquema de Supabase.
+
+## Validación
 
 
-E87.3 continúa la auditoría E87 a partir del CSV SQL46. Se prepara una revocación transaccional limitada a las ACL predeterminadas del rol creador `postgres` en el esquema `public`; `supabase_admin` se deja sin modificar por tratarse de un rol administrador gestionado y no estar disponible para la sesión actual.
+## Referencia del paquete base E87.11
 
-## Archivos nuevos
-- `sql/47-harden-postgres-default-privileges-e87.sql`: cambio transaccional con preflight y postcheck. Revoca permisos por defecto de `anon` en tablas/secuencias futuras; retira privilegios especiales de `authenticated` en tablas futuras y en las cuatro tablas compartidas actuales, conservando CRUD y permisos de secuencias autenticadas.
-- `sql/48-postcheck-default-privileges-e87-readonly.sql`: postcheck de ACL predeterminadas, tablas compartidas y acceso al esquema.
-- `docs/E87.3-ORDEN-DE-EJECUCION.md`: instrucciones paso a paso.
-- `tests/MANUAL-E87.3-DOS-CUENTAS-Y-CAMBIO-DE-SESION.md`: pruebas runtime necesarias.
+**Leé primero `INFORMACION_COMPLETA_DEL_PROYECTO.txt`.** Ese archivo reúne el contexto general, arquitectura, funcionalidades, reglas para proteger Entrenamiento, estado de Supabase, riesgos pendientes, cómo probar y el apéndice documental consolidado.
 
-## Estado
-No se ejecutó SQL47 contra Supabase. Ejecutar en staging, exportar SQL48 y completar la prueba de dos cuentas antes de cerrar E87 y pasar a E88.
+El texto de esta sección describe únicamente los antecedentes de compactación del paquete base E87.11; no describe los cambios de E92. Para esta entrega, la versión vigente, los archivos modificados y las pruebas realizadas están detallados arriba y en `E93-VALIDACION.txt`. Las capturas PNG de auditorías de navegador y cachés temporales excluidas del paquete compacto original no forman parte de esta entrega.
 
-## E87.4 — primer pulido visual de Alimentación
-Se agrega una capa CSS aislada para separar título/descripción y mejorar las pestañas Recientes/Favoritos del acceso rápido. No cambia lógica JavaScript, datos, SQL ni Entrenamiento. La auditoría de navegador se ejecuta con `python tests/e87_4_quick_access_browser_audit.py`; la suite Node incluye cinco pruebas de contrato y protección.
+Pruebas Node: `node --test tests/*.test.cjs`
+
+Comprobación de sintaxis: `for f in js/*.js; do node --check "$f" || exit 1; done`
+
+La documentación técnica detallada sigue también disponible en `docs/` y `sql/README.md`. No ejecutar migraciones SQL sin leer sus precondiciones.

@@ -533,7 +533,7 @@ body.light .v87-weather-card{background:#fff;border-color:#dbe3ee;box-shadow:0 1
 </div>
 </section>
 <section class="nutrition-summary-block nutrition-summary-consumed" aria-labelledby="nutritionSummaryConsumedTitle">
-<div class="nutrition-summary-block-title" id="nutritionSummaryConsumedTitle">✅ Consumo real · solo alimentos marcados como «Consumir»</div>
+<div class="nutrition-summary-block-title" id="nutritionSummaryConsumedTitle">✅ Consumo real · alimentos planificados y adicionales</div>
 <div class="nutrition-summary-metrics">
 <div class="nutrition-summary-metric"><span>🔥 Calorías consumidas</span><strong id="nutritionSummaryCalories">0 kcal</strong></div>
 <div class="nutrition-summary-metric"><span>🥩 Proteínas consumidas</span><strong id="nutritionSummaryProtein">0 g</strong></div>
@@ -580,6 +580,19 @@ body.light .v87-weather-card{background:#fff;border-color:#dbe3ee;box-shadow:0 1
   <div class="nutrition-meal-order-status" id="nutritionMealOrderStatus" aria-live="polite">Orden guardado</div>
 </div>
 <button class="nutrition-meal-order-toggle" id="nutritionMealOrderToggle" type="button" aria-expanded="false" aria-controls="nutritionMealOrder">↕ Ordenar comidas</button>
+<section class="e93-additional-section" id="e93AdditionalConsumption" aria-labelledby="e93AdditionalHeading">
+  <div class="e93-section-head">
+    <div class="e93-section-copy">
+      <span class="e93-section-eyebrow">REGISTRO FUERA DEL PLAN · HOY</span>
+      <h3 id="e93AdditionalHeading">Comidas adicionales consumidas</h3>
+      <p>Registrá acá lo que comiste y no estaba en tu dieta. Se suma a los macros consumidos, sin cambiar tu planificación semanal.</p>
+    </div>
+    <button class="e93-open-btn" id="e93OpenAdditionalMeal" type="button">＋ Registrar comida</button>
+  </div>
+  <div class="e93-groups" id="e93AdditionalGroups" aria-live="polite">
+    <div class="e93-empty"><span aria-hidden="true">🍽️</span><div><strong>Cargando tus consumos adicionales…</strong><p>Este registro es independiente de las comidas planificadas.</p></div></div>
+  </div>
+</section>
 </section>
 </div>
 <section class="conflict-panel" data-v33-pane="agenda" id="conflictPanel">
@@ -1304,7 +1317,7 @@ body.light .v87-weather-card{background:#fff;border-color:#dbe3ee;box-shadow:0 1
 <script src="./js/46-v98-training-stats-repair.js"></script>
 <script src="./js/47-nutrition-food-catalog.js"></script>
 <script src="./js/48-openfoodfacts-adapter.js"></script>
-<script src="./js/49-nutrition-persistence.js?v=e57"></script>
+<script src="./js/49-nutrition-persistence.js?v=e87.8"></script>
 <script src="./js/50-nutrition-food-autocomplete.js?v=e54"></script>
 <script src="./js/51-nutrition-meal-order.js"></script>
 <script src="./js/52-nutrition-meal-builder.js?v=e23"></script>
@@ -1436,7 +1449,18 @@ body.light .v87-weather-card{background:#fff;border-color:#dbe3ee;box-shadow:0 1
 <link href="./css/162-nutrition-dashboard-compact-e87-5.css?v=e87.5" rel="stylesheet"/>
 <link href="./css/163-nutrition-dashboard-redesign-e87-6.css?v=e87.6" rel="stylesheet"/>
 <link href="./css/164-nutrition-mobile-food-entry-e87-7.css?v=e87.7" rel="stylesheet"/>
+<link href="./css/165-nutrition-recipe-editor-layout-e89.css?v=e89" rel="stylesheet"/>
+<link href="./css/166-nutrition-tool-search-e90.css?v=e90" rel="stylesheet"/>
+<link href="./css/167-nutrition-kitchen-workflow-e91.css?v=e91" rel="stylesheet"/>
+ <link href="./css/168-nutrition-actual-consumption-e92.css?v=e92-theme1" rel="stylesheet"/>
+<link href="./css/169-nutrition-additional-consumption-e93.css?v=e93" rel="stylesheet"/>
 <script src="./js/99-nutrition-recipe-quality-recovery-e86.js?v=e86"></script>
 <script src="./js/100-nutrition-dashboard-compact-e87-5.js?v=e87.5"></script>
+<script src="./js/101-nutrition-recipe-save-idempotency-e88.js?v=e88"></script>
+<script src="./js/102-nutrition-recipe-editor-layout-e89.js?v=e89"></script>
+<script src="./js/103-nutrition-tool-search-e90.js?v=e90"></script>
+<script src="./js/104-nutrition-kitchen-workflow-e91.js?v=e91"></script>
+ <script src="./js/105-nutrition-actual-consumption-e92.js?v=e92"></script>
+<script src="./js/106-nutrition-additional-consumption-e93.js?v=e93"></script>
 </body>
 </html>
