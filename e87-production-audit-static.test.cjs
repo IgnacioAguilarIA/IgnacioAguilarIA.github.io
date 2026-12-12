@@ -109,12 +109,17 @@ test('E87-10: hallazgo de cambio de cuenta compartido queda documentado y sin mo
   assert.match(report, /js\/03-inline-script-03\.js/);
 });
 
-test('E87-11: falta idempotencia de creación para recetas y se registra como pendiente', () => {
+test('E87-11: la idempotencia de creación de recetas queda implementada como E88', () => {
   const save = section(persistence, 'async function saveRecipe(', '\n  function createRecipeOperationKey');
-  assert.match(save, /from\('nutrition_recipes'\)\.insert\(row\)/);
-  assert.doesNotMatch(save, /save_request_id|request_id|operation_key/);
+  const migration = read('sql/49-nutrition-recipe-creation-idempotency-e88.sql');
+  const helper = read('js/101-nutrition-recipe-save-idempotency-e88.js');
+  assert.match(save, /creation_request_id/);
+  assert.match(save, /creation_request_fingerprint/);
+  assert.match(save, /maybeSingle\(\)/);
+  assert.match(migration, /create unique index if not exists nutrition_recipes_user_creation_request_uidx_e88/i);
+  assert.match(helper, /dataset\.e88RequestKey/);
   assert.match(report, /E87-F02/);
-  assert.match(report, /receta no usa clave idempotente/i);
+  assert.match(report, /corregido en E87\.8|implementado en E87\.8/i);
 });
 
 test('E87-12: la app informa con precisión qué operaciones no quedan en cola offline', () => {

@@ -56,7 +56,7 @@ Si aparece información anterior, detener la prueba, cerrar sesión y registrar 
 1. Usar solo registros de prueba.
 2. Desconectar la red antes de crear/editar comida o receta. La interfaz no debe mostrar falsamente que Supabase confirmó el guardado.
 3. Reconectar y revisar el estado y los registros en el servidor antes de repetir una operación cuyo resultado sea incierto.
-4. En recetas, revisar `Mis recetas` antes de volver a guardar si hubo timeout: la creación no tiene actualmente una clave idempotente dedicada (E87-F02).
+4. En recetas, ejecutar SQL49 y confirmar SQL50. Los ocho campos (`recipe_table_exists`, `rls_enabled`, `user_id_not_null`, `key_column_ok`, `fingerprint_column_ok`, `unique_partial_index_ok`, `pair_constraint_ok`, `no_duplicate_keys`) deben ser `true`. Simular una respuesta perdida y reintentar desde el mismo formulario sin cambiar contenido: debe aparecer una sola receta. Si el contenido se modificó tras un intento incierto, revisar `Mis recetas` antes de crear otra.
 5. Comprobar que la cola de preferencias/consumo muestra pendiente cuando corresponde. Comidas, recetas, planificación, compras y despensa necesitan conexión para confirmar el guardado según el estado actual del código.
 
 ## F. Cierre
