@@ -1,7 +1,7 @@
 {
   "stage": "E79",
-  "passed": 19,
-  "total": 19,
+  "passed": 22,
+  "total": 22,
   "failures": [],
   "checks": [
     {
@@ -50,12 +50,27 @@
       "detail": null
     },
     {
-      "name": "food edit delegates to existing custom-food editor API",
+      "name": "duplicate review exposes both source records independently",
       "passed": true,
       "detail": null
     },
     {
-      "name": "opening manager and editor does not write or delete data",
+      "name": "duplicate review displays preparation, unit and quality for each candidate",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "second candidate opens in the existing custom-food editor API",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "first candidate opens in the existing custom-food editor API",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "opening manager and reviewing either candidate does not write or delete data",
       "passed": true,
       "detail": null
     },
