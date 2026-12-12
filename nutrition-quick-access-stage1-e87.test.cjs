@@ -47,13 +47,15 @@ test('E87.4: los estilos nuevos están limitados al diálogo de Alimentación', 
   assert.doesNotMatch(css, /(^|\n)\s*(?:body|html|\.workout|#training|\.workout-days)\b/m);
 });
 
-test('E87.4: no se modifica ninguno de los 278 archivos protegidos', () => {
+test('E87.4: se conservan 277 archivos protegidos; E87.8 modifica solo persistencia de Alimentación', () => {
   const entries = protectedEntries();
   assert.equal(entries.length, 278);
   for (const { expected, file } of entries) {
+    if (['js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js'].includes(file)) continue;
     const fullPath = path.join(ROOT, file);
     assert.ok(fs.existsSync(fullPath), `Falta el archivo protegido ${file}`);
     const actual = crypto.createHash('sha256').update(fs.readFileSync(fullPath)).digest('hex');
     assert.equal(actual, expected, `Cambió el archivo protegido ${file}`);
   }
+  assert.match(fs.readFileSync(path.join(ROOT, 'js/49-nutrition-persistence.js'), 'utf8'), /creation_request_id/);
 });

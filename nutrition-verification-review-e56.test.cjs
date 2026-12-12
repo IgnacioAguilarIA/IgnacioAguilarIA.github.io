@@ -50,6 +50,6 @@ test('E56 usa actualización condicionada a id, usuario y updated_at para impedi
 });
 test('E56 invalida la caché de informe y agrega CSS aislado sin migración SQL nueva',()=>{
  const html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');const css=fs.readFileSync(path.join(ROOT,'css/136-nutrition-verification-review-e56.css'),'utf8');
- assert.match(html,/49-nutrition-persistence\.js\?v=e57/);assert.match(html,/65-nutrition-quality-report\.js\?v=e57/);assert.match(html,/136-nutrition-verification-review-e56\.css\?v=e56/);assert.match(html,/84-nutrition-label-transcription-e57\.js\?v=e57/);assert.match(html,/137-nutrition-label-transcription-e57\.css\?v=e57/);
+ assert.match(html,/49-nutrition-persistence\.js\?v=e87\.8/);assert.match(html,/65-nutrition-quality-report\.js\?v=e57/);assert.match(html,/136-nutrition-verification-review-e56\.css\?v=e56/);assert.match(html,/84-nutrition-label-transcription-e57\.js\?v=e57/);assert.match(html,/137-nutrition-label-transcription-e57\.css\?v=e57/);
  assert.match(css,/prefers-reduced-motion/);assert.match(css,/forced-colors/);assert.match(css,/nutrition-quality-verify-backdrop/);
 });

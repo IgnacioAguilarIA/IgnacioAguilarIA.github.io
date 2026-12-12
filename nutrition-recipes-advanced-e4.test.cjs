@@ -2,6 +2,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const assert=require('node:assert/strict');
+const {webcrypto}=require('node:crypto');
+const {TextEncoder}=require('node:util');
 const root=path.resolve(__dirname,'..');
 const persistence=fs.readFileSync(path.join(root,'js/49-nutrition-persistence.js'),'utf8');
 const advanced=fs.readFileSync(path.join(root,'js/58-nutrition-advanced.js'),'utf8');
@@ -112,7 +114,7 @@ test('La acción para guardar una receta se enlaza una sola vez',()=>{
 
 // Smoke test de la API: valida que el código siga inicializando en un contexto aislado.
 const window={};const document={readyState:'loading',addEventListener(){},getElementById(){return null}};
-vm.runInNewContext(persistence,{window,document,console,Date,Math,Number,String,Array,Object,Map,Set,RegExp,Error,JSON,Intl,Promise,globalThis:{crypto:null}});
+vm.runInNewContext(persistence,{window,document,console,Date,Math,Number,String,Array,Object,Map,Set,RegExp,Error,JSON,Intl,Promise,globalThis:{crypto:webcrypto,TextEncoder},TextEncoder});
 assert.ok(window.AgendaNutritionData);
 passed++;console.log('✓ El módulo de persistencia se inicializa en un contexto aislado');
 
@@ -127,11 +129,11 @@ passed++;console.log('✓ El módulo de persistencia se inicializa en un context
   };
   const runtimeWindow={};
   const runtimeDocument={readyState:'loading',addEventListener(){},getElementById(){return null}};
-  const runtime={window:runtimeWindow,document:runtimeDocument,console,Date,Math,Number,String,Array,Object,Map,Set,RegExp,Error,JSON,Intl,Promise,currentUser:{id:'user-1'},ensureSupabase:async()=>mockClient,globalThis:{crypto:null}};
+  const runtime={window:runtimeWindow,document:runtimeDocument,console,Date,Math,Number,String,Array,Object,Map,Set,RegExp,Error,JSON,Intl,Promise,currentUser:{id:'user-1'},ensureSupabase:async()=>mockClient,globalThis:{crypto:webcrypto,TextEncoder},TextEncoder};
   vm.runInNewContext(persistence,runtime);
   const api=runtimeWindow.AgendaNutritionData;
   const ingredient={name:'Avena',quantity:100,unit:'g',calories_per_100g:380,protein_per_100g:13,carbs_per_100g:68,fat_per_100g:7,fiber_per_100g:10};
-  const saved=await api.saveRecipe({name:'Avena',servings:2,ingredients:[ingredient],instructions:['Mezclar','Cocinar'],prepTimeMinutes:5,cookTimeMinutes:8,parentRecipeId:null});
+  const saved=await api.saveRecipe({operationKey:'e8800000-0000-4000-8000-000000000001',name:'Avena',servings:2,ingredients:[ingredient],instructions:['Mezclar','Cocinar'],prepTimeMinutes:5,cookTimeMinutes:8,parentRecipeId:null});
   assert.equal(saved.recipe.id,'recipe-advanced-1');
   assert.deepEqual(Array.from(captured.inserted.instructions),['Mezclar','Cocinar']);
   assert.equal(captured.inserted.prep_time_minutes,5);assert.equal(captured.inserted.cook_time_minutes,8);assert.equal(captured.inserted.parent_recipe_id,null);

@@ -71,7 +71,7 @@ test('E25 recipe editor has explicit incomplete-data labels and reversible ingre
   assert.match(advanced,/expiresAt:Date\.now\(\)\+8000/);
   assert.match(advanced,/nutrition-quality|nutrition-summary/i);
   assert.match(html,/css\/106-nutrition-recipe-quality-e25\.css\?v=e25/);
-  assert.match(html,/49-nutrition-persistence\.js\?v=e57/);
+  assert.match(html,/49-nutrition-persistence\.js\?v=e87\.8/);
   assert.match(html,/58-nutrition-advanced\.js\?v=e54/);
   assert.match(html,/63-nutrition-week-plan-editor\.js\?v=e43/);
   assert.doesNotMatch(css,/#workoutPanel|#agendaPanel|#calendarPanel|\.v28-workout/i);
