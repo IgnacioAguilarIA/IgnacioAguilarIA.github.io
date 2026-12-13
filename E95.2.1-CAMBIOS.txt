@@ -1,0 +1,22 @@
+AGENDAFICH E95.2.1 — CORRECCIÓN DEL ACCESO A NUTRICIÓN INTEGRAL
+Base: AgendaFICH E95.2
+
+PROBLEMA REVISADO
+El botón «Configurar nutrición integral» se creaba dinámicamente desde el módulo E95 al terminar de cargar la página. La aplicación ya organiza los controles de Alimentación en dos etapas (Más herramientas y Otras herramientas), por lo que depender de una inserción tardía podía dejar el control fuera de la agrupación esperada o hacerlo difícil de localizar en el sitio publicado.
+
+CORRECCIÓN
+- El botón ahora está declarado de forma explícita en index.html, dentro de nutrition-actions y antes de la acción principal «Agregar comida».
+- Los módulos existentes E13 y E15 lo pueden clasificar desde el primer recorrido y colocarlo dentro de «Más herramientas → Otras herramientas».
+- js/107-nutrition-integral-e95.js ahora encuentra el botón existente y conecta su evento una sola vez. Mantiene una creación alternativa por compatibilidad con copias antiguas del HTML.
+- Se actualizó la versión de consulta del CSS y JS a e95.2.1.
+- Se incrementó la versión del caché del service worker a v15-e95-2-1 para forzar la actualización del shell.
+- Se añadieron pruebas que verifican la ubicación estática, la agrupación E13/E15 y la renovación de caché.
+
+FUNCIONAMIENTO ESPERADO
+Al abrir Alimentación, desplegar «Más herramientas» y luego «Otras herramientas», debe aparecer «Configurar nutrición integral». La herramienta continúa desactivada por defecto para cada cuenta. Al activarla, el panel de nutrientes adicionales se muestra; al desactivarla, vuelve a ocultarse.
+
+NO SE MODIFICÓ
+- Lógica de macros o cantidades consumidas.
+- Persistencia de alimentos o comidas.
+- Migraciones SQL 53–59 ni datos de Supabase.
+- Entrenamiento, Agenda, Calendario, autenticación ni el controlador compartido.

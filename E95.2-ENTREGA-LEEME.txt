@@ -1,0 +1,23 @@
+AGENDAFICH E95.2 — ENTREGA DEL PROYECTO COMPLETO
+
+Este ZIP contiene el proyecto completo E95.2 y la consulta SQL59 de auditoría final.
+
+CONTENIDO
+- Proyecto completo E95.2, con sus carpetas originales.
+- sql/59-final-audit-e95-2.sql: auditoría final de solo lectura, preparada después del paquete E95.2.
+
+ESTADO
+- Las exportaciones de SQL57 y SQL58 fueron revisadas en la conversación.
+- SQL59 fue preparado, pero todavía no se ha recibido ni verificado su resultado.
+- SQL59 es de solo lectura: no inserta, actualiza ni elimina datos.
+- SQL59 incluye identificadores de la cuenta y de los registros usados en la exportación SQL56 que originó la curación E95.2. No reutilizar este SQL para auditar otra cuenta sin adaptar sus identificadores.
+- No se ejecutó ninguna consulta contra la instancia Supabase del usuario durante la preparación de este paquete.
+
+USO
+- Este ZIP es una copia completa/archivo de referencia del proyecto.
+- Para actualizar un repositorio existente que ya está en E95.2, no hace falta volver a subir todo el ZIP.
+- El parche acumulado E87.11 → E95.2 se entrega por separado.
+
+INTEGRIDAD
+- E95.2-INTEGRIDAD.sha256 conserva la verificación correspondiente a la entrega E95.2 original.
+- E95.2-ENTREGA-INTEGRIDAD.sha256 verifica todos los archivos de esta entrega, salvo el propio manifiesto.

@@ -1,0 +1,29 @@
+AGENDAFICH E95.1 — INVENTARIO DE CAMBIOS RESPECTO DE E95
+
+NUEVOS ARCHIVOS
+- sql/55-backfill-existing-extended-nutrients-e95-1.sql
+- sql/56-export-meal-foods-missing-nutrients-e95-1.sql
+- tests/nutrition-existing-nutrients-backfill-e95-1.test.cjs
+- INSTALACION_E95_1_DATOS.txt
+- E95.1-CAMBIOS.txt
+- E95.1-VALIDACION.txt
+- E95.1-PROTEGIDOS.sha256
+- E95.1-INTEGRIDAD.sha256
+
+ARCHIVOS ACTUALIZADOS
+- README.md
+- sql/README.md
+
+FUNCIONALIDAD
+1. SQL55 completa fiber_g desde fiber_per_100g conocido.
+2. Propaga nutrientes ya existentes por catalog_id/user_food_id exactos desde catálogo y alimentos personales.
+3. Enriquecer snapshots de comidas, ingredientes de recetas y plan semanal; calcula recetas solo con datos y pesos suficientes.
+4. SQL56 exporta faltantes por cuenta para comidas, historial (solo informe), plan semanal y recetas.
+
+NO MODIFICADO
+- index.html, css/, js/ y sw.js.
+- Entrenamiento, Agenda, Calendario, autenticación y controlador compartido.
+- Tablas del historial de consumo, macros clásicos, cantidades, unidades, metas, stock y políticas RLS.
+
+LIMITACIÓN DE FUENTES
+Los archivos locales de catálogo incluyen macros y fibra, pero no contienen valores fiables para azúcares, grasas saturadas, sodio, calcio, hierro y potasio de todos los alimentos. SQL55 solo propaga valores adicionales que ya estén guardados en las fuentes vinculadas. SQL56 ayuda a identificar lo que sigue faltando; no se inventan valores.

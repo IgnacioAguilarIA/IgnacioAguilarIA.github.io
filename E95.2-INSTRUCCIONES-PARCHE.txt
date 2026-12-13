@@ -1,0 +1,16 @@
+AGENDAFICH — PARCHE E95.1 → E95.2
+
+Este parche solo añade archivos de datos, SQL, documentación y pruebas. No modifica HTML/CSS/JavaScript.
+
+Contenido:
+- sql/57-curated-food-enrichment-e95-2.sql
+- sql/58-curated-food-enrichment-postcheck-e95-2.sql
+- data/e95_2-food-nutrient-curation.csv
+- tests/nutrition-curated-data-e95-2.test.cjs
+- informes e instrucciones E95.2
+
+IMPORTANTE:
+1. Para actualizar la base de datos, ejecutá SQL57 y luego SQL58 en Supabase, siguiendo INSTALACION_E95_2_DATOS.txt.
+2. No hace falta subir este parche a GitHub para que los datos se actualicen en la app.
+3. Si querés conservar estos scripts e informes en tu repositorio, extraé el contenido en la raíz del repositorio, respetando las carpetas.
+4. Los valores añadidos son genéricos aproximados y quedan marcados manual_unverified.

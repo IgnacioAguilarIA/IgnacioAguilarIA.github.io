@@ -33,3 +33,93 @@ La aplicación sigue funcionando aunque todavía no hayas ejecutado el SQL: en e
 ### E32 — Plantillas semanales
 
 `29-nutrition-weekly-plan-templates.sql` agrega `weekly_plan_templates` a `nutrition_preferences`, con límites de tamaño y cantidad, y conserva el aislamiento RLS existente por cuenta. Requiere `06-nutrition-account-sync.sql`. Después, inspeccioná `30-nutrition-weekly-plan-templates-postcheck.sql` (solo lectura). La aplicación puede seguir usando el editor semanal si la migración falta, pero el panel de plantillas mostrará un mensaje y no guardará nada.
+
+## E60 — Auditoría de seguridad en producción (solo lectura)
+
+`39-nutrition-production-audit-e60.sql` inspecciona metadatos de seguridad, RLS, políticas, grants y funciones sensibles del esquema público de Alimentación. Exportá el resultado completo a CSV. Los estados `REVIEW_*` señalan revisión necesaria; no equivalen por sí solos a una vulnerabilidad.
+
+## E61 — Sincronización semanal transaccional de compras
+
+1. Requiere `17-nutrition-shopping-list.sql` y `19-nutrition-weekly-plan.sql` aplicados.
+2. Ejecutá `40-nutrition-shopping-sync-transaction-e61.sql` en staging. Agrega un ledger privado de idempotencia y una RPC que aplica la sincronización como una única transacción.
+3. Ejecutá `41-nutrition-shopping-sync-transaction-postcheck-e61.sql`; los nueve componentes deben dar `PASS` antes de publicar el frontend.
+4. La lista oficial se vuelve a validar contra el snapshot esperado bajo bloqueo transaccional. Productos manuales se preservan y cantidades compradas no cambian por defecto.
+
+E62 añade pruebas de regresión y un checklist manual; no requiere SQL adicional. Las auditorías simuladas no sustituyen las pruebas reales con dos cuentas.
+
+---
+
+<!-- Archivo original: sql/03-nutrition-food-catalog-large-expansion.README.md -->
+
+## 03-nutrition-food-catalog-large-expansion.README.md
+
+# Gran ampliacion del catalogo local
+
+Esta migracion agrega 491 alimentos nuevos al catalogo local, llevando el catalogo total esperado a aproximadamente 998 registros despues de ejecutar las migraciones anteriores.
+
+- Todos los valores son referencias por 100 g de parte comestible.
+- `source = curated-reference-2026` indica que son datos de referencia curados para el catalogo; los productos comerciales de marca siguen delegandose a Open Food Facts.
+- La migracion es incremental y evita duplicar nombres normalizados que ya existan.
+- No modifica ninguna tabla ni logica de entrenamiento.
+
+Como referencia metodologica, USDA FoodData Central publica descargas de Foundation Foods y otros conjuntos de composicion nutricional, con valores por alimento y documentacion de campos.
+
+Para ejecutar: Supabase -> SQL Editor -> pegar/ejecutar `03-nutrition-food-catalog-large-expansion.sql`.
+
+---
+
+<!-- Archivo original: sql/README-05-nutrition-meal-item-consumption.md -->
+
+## README-05-nutrition-meal-item-consumption.md
+
+# Migración 05 — consumo de alimentos
+
+Ejecutá `05-nutrition-meal-item-consumption.sql` en Supabase después de las migraciones 01–04.
+
+Agrega a `nutrition_meal_items`:
+- `consumed`: indica si el usuario consumió ese alimento.
+- `consumed_at`: fecha y hora en la que se marcó como consumido.
+
+La interfaz tiene un fallback local para que marcar/desmarcar no rompa la aplicación mientras esta migración todavía no fue ejecutada. Para sincronizar el estado entre dispositivos, la migración sí es necesaria.
+
+---
+
+<!-- Archivo original: sql/README-meal-order.md -->
+
+## README-meal-order.md
+
+# Orden personalizado de comidas
+
+Ejecutá `04-nutrition-meal-order.sql` en Supabase SQL Editor, después de las migraciones del catálogo.
+
+La tabla `nutrition_preferences` guarda el orden elegido por cada usuario. La aplicación también mantiene un fallback local por usuario/navegador para no bloquear la sección de Alimentación si la tabla todavía no fue creada o no hay conexión.
+
+## E87.3 — ACL predeterminadas de objetos nuevos
+
+1. SQL46 es una auditoría de solo lectura que desglosa las ACL por rol creador. Si confirma concesiones amplias para `postgres`, ejecutar SQL47 **primero en staging**.
+2. SQL47 solo cambia defaults del rol `postgres` en `public`; deja `supabase_admin` intacto. También quita `MAINTAIN` y otros privilegios administrativos de las cuatro tablas compartidas actuales, conservando CRUD autenticado.
+3. Ejecutar SQL48 (solo lectura) y exportar el resultado. Las filas `postgres:TABLES`, `postgres:SEQUENCES`, `GLOBAL_DEFAULT_ACL` y las cuatro `SHARED_TABLE` deben dar `PASS`.
+4. `supabase_admin` aparece como `REVIEW_MANAGED_ROLE_DEFAULTS_UNCHANGED`; no modificar sus defaults con esta migración.
+5. Completar las pruebas manuales de dos cuentas y cambio de sesión. No cerrar E87 hasta que SQL48 no presente `FAIL_*` y el recorrido runtime esté comprobado.
+
+## E95 — Seguimiento nutricional integral opcional
+
+`53-nutrition-integral-preferences-and-data-e95.sql` agrega, de forma aditiva, la preferencia individual `nutrition_preferences.show_extended_nutrition` (predeterminada en `false`) y snapshots JSONB con nutrientes adicionales en `food_catalog`, `user_foods`, `nutrition_meal_items` y `nutrition_recipes`. Requiere las tablas creadas por las migraciones 01, 06 y 07. No modifica tablas, políticas ni funciones de Entrenamiento; reutiliza el aislamiento RLS por `user_id` ya instalado.
+
+Después de ejecutar SQL53, ejecutá `54-nutrition-integral-postcheck-e95.sql` y comprobá que todos los controles indiquen `PASS`. La aplicación mantiene la herramienta oculta si no encuentra la columna de preferencia. Ejecutá SQL53 antes de publicar los archivos E95 porque los nuevos selectores leen `extended_nutrients`.
+
+Los valores de minerales se guardan en mg por 100 g; fibra, azúcares y grasas saturadas, en g por 100 g. Las claves `null` o ausentes significan que la fuente no informó el nutriente; no deben interpretarse como cero. Los históricos conservan snapshots y no se recalculan retroactivamente desde cambios del catálogo.
+
+## E95.1 — Completar datos nutricionales existentes
+
+- `55-backfill-existing-extended-nutrients-e95-1.sql`: ejecutar después de SQL53 y de confirmar SQL54. Es una transacción idempotente. Aprovecha fibra ya guardada y nutrientes ampliados que ya existan en las fichas enlazadas mediante claves exactas. Propaga datos a comidas planificadas, alimentos propios, recetas y snapshots del plan semanal. En recetas, calcula por 100 g únicamente si todos los ingredientes tienen datos y una conversión fiable a gramos.
+- SQL55 no usa coincidencias aproximadas por nombre, no modifica calorías/macros/cantidades/unidades ni descuenta stock, y conserva el historial de consumo ya cerrado.
+- `56-export-meal-foods-missing-nutrients-e95-1.sql`: consulta de solo lectura. Reemplazá el UUID de ejemplo por el User UID de una sola cuenta; devuelve foods de comidas, consumo histórico, plan semanal y recetas que aún tienen campos ampliados faltantes. Repetí la consulta por cuenta y exportá CSV para una revisión específica.
+- Los nutrientes que no existan en una fuente fiable siguen como «Sin dato». No derivar sodio, minerales, azúcares o grasas saturadas a partir de los macros.
+
+## E95.1 — Enriquecimiento seguro de nutrientes existentes
+
+1. Ejecutá `55-backfill-existing-extended-nutrients-e95-1.sql` después de haber instalado E95 y confirmado SQL54. Completa fibra conocida y propaga otros valores que ya existan en `extended_nutrients` mediante IDs exactos y dentro de la misma cuenta. Enriquecerá comidas, alimentos personales, recetas y snapshots del plan semanal. Es transaccional e idempotente.
+2. El backfill no modifica `nutrition_consumption_history`, macros clásicos, cantidades, unidades, objetivos, stock ni políticas RLS. No usa coincidencias aproximadas por nombre.
+3. Ejecutá `56-export-meal-foods-missing-nutrients-e95-1.sql` con el UID de una sola cuenta para exportar los registros que aún carecen de nutrientes. Es una consulta de solo lectura; repetila por cuenta.
+4. Los datos ausentes continúan como desconocidos. Los CSV locales del catálogo contienen macros y fibra, pero no todos los minerales/azúcares/grasas saturadas.

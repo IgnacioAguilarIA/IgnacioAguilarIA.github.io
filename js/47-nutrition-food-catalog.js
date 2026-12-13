@@ -49,6 +49,15 @@
   }
   function displayMetric(food,key){return metricIsMissing(food,key)?'—':String(food?.[key]??0)}
   function hasMissingCoreNutrition(food){return ['calories','protein','carbs','fat'].some(key=>metricIsMissing(food,key))}
+  function optionalMetric(...values){for(const value of values)if(value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0)return Number(value);return null}
+  function normalizedExtendedNutrients(item,n){
+    const sourceRaw=item?.extendedNutrients??item?.extended_nutrients??{};const source=sourceRaw&&typeof sourceRaw==='object'&&!Array.isArray(sourceRaw)?sourceRaw:{};
+    const metric=(key,...fallbacks)=>Object.prototype.hasOwnProperty.call(source,key)?optionalMetric(source[key]):optionalMetric(...fallbacks);
+    const mineral=(key)=>{const canonical=`${key}_mg`;if(Object.prototype.hasOwnProperty.call(source,canonical))return optionalMetric(source[canonical]);const direct=optionalMetric(source[`${key}_mg_per_100g`],n[`${key}_mg_100g`]);if(direct!==null)return direct;const raw=optionalMetric(n[`${key}_100g`]);return raw===null?null:raw*1000};
+    return {fiber_g:metric('fiber_g',source.fiber,item?.fiber_per_100g,n.fiber,n.fiber_g,n.fiber_100g),
+      sugars_g:metric('sugars_g',source.sugars,n.sugars_100g),saturated_fat_g:metric('saturated_fat_g',source.saturated_fat,n['saturated-fat_100g']),
+      sodium_mg:mineral('sodium'),calcium_mg:mineral('calcium'),iron_mg:mineral('iron'),potassium_mg:mineral('potassium')};
+  }
 
   function normalize(item){
     if(!item||typeof item!=='object')return null;
@@ -97,6 +106,7 @@
       externalId:String(item.externalId||item.external_id||item.code||item.id||''),
       aliases:String(item.aliases||''),
       fiber:safeNumber(n.fiber??n.fiber_g??n['fiber_100g']),
+      extendedNutrients:normalizedExtendedNutrients(item,n),
       isGeneric:item.isGeneric!==false&&item.is_generic!==false,
       quantityBase:100,defaultQuantity,unit,densityGPerMl:density,gramsPerUnit,gramsPerPortion,preparationState:prep,
       calories:safeNumber(n.calories??n.energy_kcal??n['energy-kcal_100g']),

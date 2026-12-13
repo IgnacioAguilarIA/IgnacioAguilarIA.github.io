@@ -37,6 +37,11 @@
     const hex=[...bytes].map(value=>value.toString(16).padStart(2,'0')).join('');
     return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
   }
+  function normalizeExtra(source){
+    const raw=source.extended_nutrients??source.extendedNutrients??{};const obj=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+    const pick=(...values)=>{for(const value of values)if(value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0)return Number(value);return null};
+    return {fiber_g:pick(obj.fiber_g,obj.fiber,source.fiber_per_100g,source.fiber),sugars_g:pick(obj.sugars_g,obj.sugars),saturated_fat_g:pick(obj.saturated_fat_g,obj.saturated_fat),sodium_mg:pick(obj.sodium_mg,obj.sodium),calcium_mg:pick(obj.calcium_mg,obj.calcium),iron_mg:pick(obj.iron_mg,obj.iron),potassium_mg:pick(obj.potassium_mg,obj.potassium)};
+  }
   function normalizeFood(food){
     const source=food&&typeof food==='object'?food:{};
     const read=(snake,camel)=>{
@@ -51,6 +56,7 @@
       protein_per_100g:read('protein_per_100g','protein'),
       carbs_per_100g:read('carbs_per_100g','carbs'),
       fat_per_100g:read('fat_per_100g','fat'),
+      extended_nutrients:normalizeExtra(source),
       nutritionMissing:missing.map(value=>String(value||'').trim()).filter(Boolean),
       nutritionQualityStatus:String(source.nutritionQualityStatus||source.nutrition_quality_status||''),
       preparationState:String(source.preparationState||source.preparation_state||'unspecified'),
@@ -283,6 +289,8 @@
       await loadSavedGroups();
       window.AgendaNutritionLiveSummary?.refresh?.();
       window.showToast?.('Comida adicional registrada. Se sumó a los macros consumidos y no modificó la dieta semanal.');
+      if(result.pantrySyncWarnings)window.showToast?.('El registro se guardó, pero la sincronización de despensa necesita la migración E94.');
+      else if(result.pantrySyncIncomplete)window.showToast?.('El registro se guardó; parte del stock no tenía una coincidencia fiable o no alcanzó. Revisá Despensa → Consumo real.');
     }catch(err){if(overlay){if(error)error.textContent=err?.message||'No se pudo guardar la comida adicional.';}}
     finally{if(overlay)setBusy(false)}
   }

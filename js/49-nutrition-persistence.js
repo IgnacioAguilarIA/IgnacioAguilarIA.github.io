@@ -14,6 +14,21 @@
   const text=v=>String(v??'').trim();
   const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
   const mealSaveQueues=new Map();
+  const EXTENDED_NUTRIENT_KEYS=['fiber_g','sugars_g','saturated_fat_g','sodium_mg','calcium_mg','iron_mg','potassium_mg'];
+  const EXTENDED_NUTRIENT_ALIASES={
+    fiber_g:['fiber_g','fiber','fibre','fiber_per_100g','fiber_100g'],
+    sugars_g:['sugars_g','sugars','sugar','sugars_per_100g','sugars_100g'],
+    saturated_fat_g:['saturated_fat_g','saturated_fat','saturated-fat','saturated_fat_per_100g','saturated-fat_100g'],
+    sodium_mg:['sodium_mg','sodium_mg_per_100g'],calcium_mg:['calcium_mg','calcium_mg_per_100g'],
+    iron_mg:['iron_mg','iron_mg_per_100g'],potassium_mg:['potassium_mg','potassium_mg_per_100g']
+  };
+  function optionalMetricNumber(value){return value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null}
+  function normalizeExtendedNutrients(value,fiberFallback=null){
+    const source=value&&typeof value==='object'&&!Array.isArray(value)?value:{};const out={};
+    for(const key of EXTENDED_NUTRIENT_KEYS){let raw=null;for(const alias of EXTENDED_NUTRIENT_ALIASES[key])if(Object.prototype.hasOwnProperty.call(source,alias)){raw=source[alias];break;}if(key==='fiber_g'&&raw===null&&!Object.prototype.hasOwnProperty.call(source,'fiber_g'))raw=fiberFallback;out[key]=optionalMetricNumber(raw)}
+    return out;
+  }
+  function extendedNutrientsOf(item){return normalizeExtendedNutrients(item?.extended_nutrients??item?.extendedNutrients??item?.nutrients_extended,item?.fiber_per_100g??item?.fiber_per100g??item?.fiber)}
 
   function assertSameUser(expectedUid){
     if(!expectedUid||currentUserId()!==expectedUid)throw new Error('La cuenta activa cambió durante el guardado. No se continuó la sincronización; volvé a abrir la comida con la cuenta correcta.');
@@ -151,6 +166,7 @@
       carbs:num(row.carbs_per_100g),
       fat:num(row.fat_per_100g),
       fiber:num(row.fiber_per_100g),
+      extendedNutrients:normalizeExtendedNutrients(row.extended_nutrients,row.fiber_per_100g),
       ingredients:text(row.ingredients),
       categories:text(row.category||row.categories),
       labels:text(row.labels),
@@ -203,8 +219,8 @@
     assertSameUser(owner);
     const pattern=`%${q}%`;
     const [userRes,catalogRes]=await Promise.all([
-      c.from('user_foods').select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at').eq('user_id',owner).ilike('search_text',pattern).order('updated_at',{ascending:false}).limit(12),
-      c.from('food_catalog').select('id,name,brand,category,aliases,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,source,source_url,data_source_label,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,locale,is_generic').eq('active',true).ilike('search_text',pattern).limit(12)
+      c.from('user_foods').select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at').eq('user_id',owner).ilike('search_text',pattern).order('updated_at',{ascending:false}).limit(12),
+      c.from('food_catalog').select('id,name,brand,category,aliases,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,source,source_url,data_source_label,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,locale,is_generic').eq('active',true).ilike('search_text',pattern).limit(12)
     ]);
     const errors=[userRes.error,catalogRes.error].filter(Boolean);
     if(errors.length)throw errors[0];
@@ -250,6 +266,7 @@
       carbs_per_100g:num(food?.carbs??food?.carbs_per_100g),
       fat_per_100g:num(food?.fat??food?.fat_per_100g),
       fiber_per_100g:num(food?.fiber??food?.fiber_per_100g),
+      extended_nutrients:extendedNutrientsOf(food),
       ingredients:text(food?.ingredients),
       categories:text(food?.categories),
       labels:text(food?.labels),
@@ -272,7 +289,7 @@
     const c=await client();
     assertSameUser(uid);
     const {data,error}=await c.from('user_foods')
-      .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
+      .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
       .eq('user_id',uid).order('updated_at',{ascending:false}).limit(300);
     if(error)throw error;
     assertSameUser(uid);
@@ -287,7 +304,7 @@
     const c=await client();
     assertSameUser(uid);
     const {data,error}=await c.from('user_foods')
-      .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
+      .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
       .eq('id',String(userFoodId)).eq('user_id',uid).maybeSingle();
     if(error)throw error;
     assertSameUser(uid);
@@ -321,6 +338,7 @@
       carbs_per_100g:num(food.carbs),
       fat_per_100g:num(food.fat),
       fiber_per_100g:num(food.fiber),
+      extended_nutrients:extendedNutrientsOf(food),
       ingredients:text(food.ingredients),
       categories:text(food.categories),
       labels:text(food.labels),
@@ -420,7 +438,7 @@
         serving_size:text(item.serving_size||item.servingSize),
         calories_per_100g:num(item.calories_per_100g??item.calories),protein_per_100g:num(item.protein_per_100g??item.protein),
         carbs_per_100g:num(item.carbs_per_100g??item.carbs),fat_per_100g:num(item.fat_per_100g??item.fat),
-        fiber_per_100g:num(item.fiber_per_100g??item.fiber),ingredients:text(item.ingredients),categories:text(item.categories),
+        fiber_per_100g:num(item.fiber_per_100g??item.fiber),extended_nutrients:extendedNutrientsOf(item),ingredients:text(item.ingredients),categories:text(item.categories),
         labels:text(item.labels),image_url:text(item.image_url||item.imageUrl),consumed:Boolean(item.consumed),
         consumed_at:item.consumed&&item.consumed_at?item.consumed_at:null
       };
@@ -513,7 +531,31 @@
     return `${map.year}-${map.month}-${map.day}`;
   }
 
+  function sanitizeActualFoodOverride(value){
+    if(!value||typeof value!=='object')return null;
+    const name=text(value.name||value.food_name).slice(0,240);
+    if(!name)return null;
+    const safeMetric=key=>{const raw=value[`${key}_per_100g`]??value[key];const n=Number(raw);return Number.isFinite(n)&&n>=0&&n<=10000?n:0};
+    const missing=Array.isArray(value.nutrition_missing_fields)?value.nutrition_missing_fields:Array.isArray(value.nutritionMissing)?value.nutritionMissing:[];
+    const prep=text(value.preparation_state||value.preparationState)||'unspecified';
+    return {
+      name,brand:text(value.brand).slice(0,160),
+      calories_per_100g:safeMetric('calories'),protein_per_100g:safeMetric('protein'),
+      carbs_per_100g:safeMetric('carbs'),fat_per_100g:safeMetric('fat'),
+      fiber_per_100g:Math.max(0,Math.min(10000,num(value.fiber_per_100g??value.fiber))),
+      extended_nutrients:normalizeExtendedNutrients(value.extended_nutrients??value.extendedNutrients,value.fiber_per_100g??value.fiber),
+      nutrition_missing_fields:[...new Set(missing.map(text).filter(Boolean).map(x=>x.slice(0,80)))].slice(0,20),
+      nutrition_quality_status:text(value.nutrition_quality_status||value.nutritionQualityStatus).slice(0,60)||'legacy_unverified',
+      preparation_state:['raw','cooked','prepared','unspecified'].includes(prep)?prep:'unspecified',
+      source:text(value.source||value.sourceType).slice(0,80),sourceLabel:text(value.sourceLabel||value.data_source_label).slice(0,120),
+      sourceUrl:text(value.sourceUrl||value.source_url).slice(0,500),
+      catalog_id:value.catalog_id||value.catalogId||null,user_food_id:value.user_food_id||value.userFoodId||null,
+      external_id:text(value.external_id||value.externalId).slice(0,160)
+    };
+  }
+
   function historySnapshot(item,meal,consumedAt,ownerUid=currentUserId(),actualQuantityG=null){
+    const actualFoodOverride=item?._actualFoodOverride||null;
     const plannedQuantity=Math.max(0,num(item?.quantity));
     const plannedUnit=text(item?.unit)||'g';
     const hasActual=actualQuantityG!==null&&actualQuantityG!==undefined&&Number.isFinite(Number(actualQuantityG));
@@ -523,12 +565,41 @@
     const grams=hasActual?actual:(plannedUnit==='plan'?null:weightInGrams(item,qty));
     if(!hasActual&&plannedUnit!=='plan'&&grams===null)throw new Error(`No se puede registrar el historial de “${text(item?.name)||'este alimento'}”: falta una conversión fiable a gramos.`);
     const factor=hasActual?actual/100:(plannedUnit==='plan'?1:grams/100);
-    const snapshot={...item,quantity:qty,unit,consumed:true,consumed_at:consumedAt};
+    const replacement=sanitizeActualFoodOverride(actualFoodOverride);
+    const food=replacement?{...item,...replacement}:item;
+    const snapshot={...item,extended_nutrients:extendedNutrientsOf(item),quantity:qty,unit,consumed:true,consumed_at:consumedAt};
+    delete snapshot._actualFoodOverride;
     if(hasActual){
       snapshot.planned_quantity=plannedQuantity;
       snapshot.planned_unit=plannedUnit;
       snapshot.consumed_quantity_g=actual;
       snapshot.consumed_unit='g';
+    }
+    if(replacement){
+      snapshot.planned_food_name=text(item?.name)||'Alimento';
+      snapshot.planned_food_brand=text(item?.brand);
+      snapshot.planned_calories_per_100g=item?.calories_per_100g??null;
+      snapshot.planned_protein_per_100g=item?.protein_per_100g??null;
+      snapshot.planned_carbs_per_100g=item?.carbs_per_100g??null;
+      snapshot.planned_fat_per_100g=item?.fat_per_100g??null;
+      snapshot.planned_extended_nutrients=extendedNutrientsOf(item);
+      snapshot.actual_food_override=replacement;
+      snapshot.name=replacement.name;
+      snapshot.brand=replacement.brand;
+      snapshot.preparation_state=replacement.preparation_state;
+      snapshot.calories_per_100g=replacement.calories_per_100g;
+      snapshot.protein_per_100g=replacement.protein_per_100g;
+      snapshot.carbs_per_100g=replacement.carbs_per_100g;
+      snapshot.fat_per_100g=replacement.fat_per_100g;
+      snapshot.fiber_per_100g=replacement.fiber_per_100g;
+      snapshot.extended_nutrients=normalizeExtendedNutrients(replacement.extended_nutrients,replacement.fiber_per_100g);
+      snapshot.nutrition_missing_fields=replacement.nutrition_missing_fields;
+      snapshot.nutrition_quality_status=replacement.nutrition_quality_status;
+      snapshot.source=replacement.source;
+      snapshot.sourceLabel=replacement.sourceLabel;
+      snapshot.sourceUrl=replacement.sourceUrl;
+      snapshot.catalog_id=replacement.catalog_id;
+      snapshot.user_food_id=replacement.user_food_id;
     }
     return {
       user_id:ownerUid,
@@ -538,19 +609,61 @@
       meal_title:text(meal?.title)||'Comida',
       meal_type:text(meal?.meal_type),
       meal_time:text(meal?.meal_time)||null,
-      food_name:text(item?.name)||'Alimento',
-      brand:text(item?.brand),
+      food_name:text(food?.name)||'Alimento',
+      brand:text(food?.brand),
       quantity:qty,
       unit,
-      calories:Math.round(num(item?.calories_per_100g)*factor*10)/10,
-      protein_g:Math.round(num(item?.protein_per_100g)*factor*10)/10,
-      carbs_g:Math.round(num(item?.carbs_per_100g)*factor*10)/10,
-      fat_g:Math.round(num(item?.fat_per_100g)*factor*10)/10,
+      calories:Math.round(num(food?.calories_per_100g)*factor*10)/10,
+      protein_g:Math.round(num(food?.protein_per_100g)*factor*10)/10,
+      carbs_g:Math.round(num(food?.carbs_per_100g)*factor*10)/10,
+      fat_g:Math.round(num(food?.fat_per_100g)*factor*10)/10,
       item_snapshot:snapshot
     };
   }
 
-  async function recordConsumptionHistory(item,consumedAt=item?.consumed_at,expectedUid=null,actualQuantityG=null,preserveExisting=true){
+  function isMissingRpc(error){
+    const code=String(error?.code||'');
+    const message=text(error?.message||error).toLowerCase();
+    return code==='PGRST202'||code==='42883'||message.includes('could not find the function')||message.includes('function public.nutrition_pantry_');
+  }
+
+  async function syncActualConsumptionToPantry(c,uid,historyId,force=false){
+    try{
+      assertSameUser(uid);
+      const result=await c.rpc('nutrition_pantry_sync_actual_consumption',{p_history_id:String(historyId),p_force:!!force});
+      if(result.error)throw result.error;
+      assertSameUser(uid);
+      try{document.dispatchEvent(new CustomEvent('agenda:nutrition-pantry-consumption-changed',{detail:{userId:uid,historyId:String(historyId),result:result.data||{}}}))}catch(_){}
+      return {ok:true,...(result.data||{})};
+    }catch(error){
+      if(currentUserId()!==uid)throw new Error('La cuenta activa cambió durante la sincronización con la despensa.');
+      const notInstalled=isMissingRpc(error);
+      const detail={message:notInstalled?'Falta ejecutar sql/51-nutrition-pantry-actual-consumption-e94.sql para sincronizar consumos con la despensa.':(error?.message||'No se pudo sincronizar el consumo con la despensa.'),notInstalled};
+      try{document.dispatchEvent(new CustomEvent('agenda:nutrition-pantry-sync-warning',{detail:{...detail,userId:uid,historyId:String(historyId)}}))}catch(_){}
+      return {ok:false,...detail};
+    }
+  }
+
+  async function removeHistoryAndRestorePantry(c,uid,historyId){
+    assertSameUser(uid);
+    // Solo clientes mínimos de pruebas sin RPC pueden usar el borrado directo.
+    // En producción, una RPC ausente puede ser una caché PostgREST desactualizada;
+    // borrar por cascade en ese caso podría eliminar el enlace sin revertir el stock.
+    if(typeof c.rpc!=='function'){
+      const fallback=await c.from('nutrition_consumption_history').delete().eq('id',String(historyId)).eq('user_id',uid);
+      if(fallback.error)throw fallback.error;
+      assertSameUser(uid);
+      return {ok:true,legacyClient:true,restored_batches:0};
+    }
+    const result=await c.rpc('nutrition_pantry_remove_actual_consumption',{p_history_id:String(historyId)});
+    if(!result.error){assertSameUser(uid);try{document.dispatchEvent(new CustomEvent('agenda:nutrition-pantry-consumption-changed',{detail:{userId:uid,historyId:String(historyId),deleted:true}}))}catch(_){}return {ok:true,...(result.data||{})}}
+    if(isMissingRpc(result.error)){
+      throw new Error('Supabase todavía no reconoce la función para revertir el descuento de despensa. No se eliminó el historial ni se modificó el inventario. Ejecutá sql/51-nutrition-pantry-actual-consumption-e94.sql y, si ya la ejecutaste, actualizá el esquema de la API de Supabase e intentá nuevamente.');
+    }
+    throw result.error;
+  }
+
+  async function recordConsumptionHistory(item,consumedAt=item?.consumed_at,expectedUid=null,actualQuantityG=null,preserveExisting=true,actualFoodOverride=null){
     const uid=currentUserId();
     if(!uid||!item?.id||!consumedAt)return {ok:false,skipped:true};
     if(expectedUid&&expectedUid!==uid)throw new Error('La cuenta activa cambió; el historial no se modificó.');
@@ -570,12 +683,25 @@
       assertSameUser(uid);
       if(existing)return {ok:true,date:consumedDate,existing:true};
     }
-    const row=historySnapshot(item,meal,consumedAt,uid,actualQuantityG);
+    const row=historySnapshot(actualFoodOverride?{...item,_actualFoodOverride:actualFoodOverride}:item,meal,consumedAt,uid,actualQuantityG);
     if(!row.consumed_date||!row.meal_item_id)return {ok:false,skipped:true};
-    const {error}=await c.from('nutrition_consumption_history').upsert(row,{onConflict:'user_id,meal_item_id,consumed_date',ignoreDuplicates:preserveExisting});
+    const {data:saved,error}=await c.from('nutrition_consumption_history')
+      .upsert(row,{onConflict:'user_id,meal_item_id,consumed_date',ignoreDuplicates:preserveExisting})
+      .select('id').maybeSingle();
     if(error)throw error;
     assertSameUser(uid);
-    return {ok:true,date:row.consumed_date};
+    let historyId=saved?.id||null;
+    if(!historyId){
+      const lookup=await c.from('nutrition_consumption_history').select('id').eq('user_id',uid).eq('meal_item_id',String(item.id)).eq('consumed_date',row.consumed_date).maybeSingle();
+      if(lookup.error)throw lookup.error;
+      historyId=lookup.data?.id||null;
+    }
+    // Backfill antiguo (preserveExisting=true) solo reconstruye el historial: nunca
+    // descuenta stock retroactivamente. La sincronización ocurre en registros nuevos
+    // o modificados explícitamente desde el modal de consumo (preserveExisting=false).
+    const pantrySync=!preserveExisting&&historyId?await syncActualConsumptionToPantry(c,uid,historyId,false):{ok:true,skipped:true};
+    assertSameUser(uid);
+    return {ok:true,date:row.consumed_date,historyId,pantrySync};
   }
 
   async function loadConsumptionHistory(days=30){
@@ -657,6 +783,7 @@
         name,food_name:name,brand:text(food.brand),quantity:grams,unit:'g',quantity_in_grams:grams,
         consumed_quantity_g:grams,consumed_unit:'g',
         calories_per_100g:per100.calories,protein_per_100g:per100.protein,carbs_per_100g:per100.carbs,fat_per_100g:per100.fat,
+        extended_nutrients:extendedNutrientsOf(food),
         nutrition_missing_fields:missing,nutrition_quality_status:text(food.nutritionQualityStatus||food.nutrition_quality_status)||(missing.length?'incomplete':'legacy_unverified'),
         preparation_state:text(food.preparationState||food.preparation_state)||'unspecified',
         source:text(food.sourceType||food.source)||'unknown',sourceLabel:text(food.sourceLabel||food.data_source_label||food.source)||'Origen no registrado',
@@ -675,19 +802,33 @@
     });
     if(!rows.length)throw new Error('Agregá al menos un alimento antes de guardar.');
     assertSameUser(uid);
-    const {error:upsertError}=await c.from('nutrition_consumption_history').upsert(rows,{onConflict:'user_id,meal_item_id,consumed_date'});
+    const {data:savedRows,error:upsertError}=await c.from('nutrition_consumption_history')
+      .upsert(rows,{onConflict:'user_id,meal_item_id,consumed_date'}).select('id,meal_item_id');
     if(upsertError)throw upsertError;
     assertSameUser(uid);
+    const savedByItem=new Map((Array.isArray(savedRows)?savedRows:[]).map(row=>[String(row.meal_item_id),String(row.id)]));
+    let pantrySyncWarnings=0,pantrySyncIncomplete=0;
+    for(const row of rows){
+      if(uid!==currentUserId())throw new Error('La cuenta activa cambió mientras se sincronizaba la despensa.');
+      const id=savedByItem.get(row.meal_item_id);
+      if(id){const synced=await syncActualConsumptionToPantry(c,uid,id,false);assertSameUser(uid);if(!synced.ok)pantrySyncWarnings++;else if(['partial','unmatched'].includes(String(synced.status||'')))pantrySyncIncomplete++;}
+      else pantrySyncWarnings++;
+    }
     const activeIds=new Set(rows.map(row=>row.meal_item_id));
     const stale=(Array.isArray(existing)?existing:[]).filter(row=>!activeIds.has(String(row.meal_item_id))).map(row=>String(row.id)).filter(Boolean);
-    if(stale.length){
+    if(stale.length&&typeof c.rpc!=='function'){
+      // Compatibilidad con clientes antiguos sin RPC: no había descuentos automáticos
+      // previos que revertir, por lo que se eliminan las filas históricas en bloque.
       assertSameUser(uid);
-      const {error:deleteError}=await c.from('nutrition_consumption_history').delete().eq('user_id',uid).in('id',stale);
-      if(deleteError)throw new Error(`Los alimentos se guardaron, pero no se pudieron quitar ${stale.length} elemento(s) que eliminaste: ${deleteError.message||deleteError}`);
+      const removed=await c.from('nutrition_consumption_history').delete().eq('user_id',uid).in('id',stale);
+      if(removed.error)throw removed.error;
       assertSameUser(uid);
+    }else for(const historyId of stale){
+      assertSameUser(uid);
+      await removeHistoryAndRestorePantry(c,uid,historyId);
     }
     try{document.dispatchEvent(new CustomEvent('agenda:nutrition-additional-consumption-changed',{detail:{groupId,date,userId:uid}}))}catch(_){ }
-    return {ok:true,groupId,date,saved:rows.length,removed:stale.length};
+    return {ok:true,groupId,date,saved:rows.length,removed:stale.length,pantrySyncWarnings,pantrySyncIncomplete};
   }
 
   async function deleteAdditionalConsumption(groupId,expectedUid=null){
@@ -703,16 +844,12 @@
     if(readError)throw readError;
     assertSameUser(uid);
     const ids=(Array.isArray(rows)?rows:[]).map(row=>String(row.id||'')).filter(Boolean);
-    if(ids.length){
-      const {error}=await c.from('nutrition_consumption_history').delete().eq('user_id',uid).in('id',ids);
-      if(error)throw error;
-      assertSameUser(uid);
-    }
+    for(const historyId of ids){assertSameUser(uid);await removeHistoryAndRestorePantry(c,uid,historyId)}
     try{document.dispatchEvent(new CustomEvent('agenda:nutrition-additional-consumption-changed',{detail:{groupId:id,date,userId:uid,deleted:true}}))}catch(_){ }
     return {ok:true,deleted:ids.length,date};
   }
 
-  async function setMealItemConsumed(itemId,consumed,requestedConsumedAt=null,changedAt=new Date().toISOString(),expectedUid=null,actualQuantityG=null){
+  async function setMealItemConsumed(itemId,consumed,requestedConsumedAt=null,changedAt=new Date().toISOString(),expectedUid=null,actualQuantityG=null,actualFoodOverride=null){
     const uid=currentUserId();
     if(!uid||!itemId)return {ok:false,skipped:true};
     if(expectedUid&&expectedUid!==uid)throw new Error('La cuenta activa cambió; el consumo quedó pendiente para la cuenta original.');
@@ -729,25 +866,31 @@
       if(!Number.isFinite(actualGrams)||actualGrams<=0||actualGrams>50000)throw new Error('La cantidad real debe ser mayor que 0 y no superar 50.000 g.');
     }
     if(next&&actualGrams===null&&text(before.unit)!=='plan'&&weightInGrams(before)===null)throw new Error(`No se puede marcar “${text(before.name)||'este alimento'}” como consumido hasta definir una conversión fiable a gramos.`);
+    const safeOverride=next?sanitizeActualFoodOverride(actualFoodOverride):null;
+    if(next&&actualFoodOverride&&!safeOverride)throw new Error('El alimento sustituto no contiene un nombre válido.');
     const consumedAt=next?(text(requestedConsumedAt)||text(changedAt)||new Date().toISOString()):null;
     const {data,error}=await c.from('nutrition_meal_items').update({consumed:next,consumed_at:consumedAt}).eq('id',String(itemId)).eq('user_id',uid).select('*').single();
     if(error)throw error;
     if(currentUserId()!==uid)throw new Error('El estado de consumo se actualizó, pero la cuenta cambió antes de confirmar el historial. Volvé a iniciar sesión en la cuenta original para reintentar.');
-    let historyOk=true,historyError=null;
+    let historyOk=true,historyError=null,pantrySync=null;
     try{
-      if(next)await recordConsumptionHistory(data||{...{},id:String(itemId),consumed_at:consumedAt},consumedAt,uid,actualGrams,false);
-      else{
+      if(next){
+        const saved=await recordConsumptionHistory(data||{...{},id:String(itemId),consumed_at:consumedAt},consumedAt,uid,actualGrams,false,safeOverride);
+        pantrySync=saved?.pantrySync||null;
+      }else{
         const changedDate=dateKeyInCordoba(changedAt||new Date());
         assertSameUser(uid);
-        const {error:deleteError}=await c.from('nutrition_consumption_history').delete().eq('user_id',uid).eq('meal_item_id',String(itemId)).eq('consumed_date',changedDate);
-        if(deleteError)throw deleteError;
+        const {data:history,error:findError}=await c.from('nutrition_consumption_history').select('id').eq('user_id',uid).eq('meal_item_id',String(itemId)).eq('consumed_date',changedDate).maybeSingle();
+        if(findError)throw findError;
         assertSameUser(uid);
+        if(history?.id)await removeHistoryAndRestorePantry(c,uid,history.id);
       }
+      if(pantrySync&&!pantrySync.ok){try{document.dispatchEvent(new CustomEvent('agenda:nutrition-pantry-sync-warning',{detail:{userId:uid,...pantrySync}}))}catch(_){}}
     }catch(err){
       historyOk=false;historyError=err;
       try{document.dispatchEvent(new CustomEvent('agenda:nutrition-history-warning',{detail:{message:err?.message||'No se pudo actualizar el historial. Ejecutá sql/07-nutrition-advanced.sql.'}}))}catch(_){}
     }
-    return {ok:true,item:data||null,historyOk,historyError:historyError?.message||null};
+    return {ok:true,item:data||null,historyOk,historyError:historyError?.message||null,pantrySyncWarning:pantrySync&&!pantrySync.ok?pantrySync.message:null,pantrySync:pantrySync||null};
   }
 
   async function loadRecipes(){
@@ -771,9 +914,11 @@
 
   function calculateRecipe(ingredients,finishedWeightG=null){
     const list=(Array.isArray(ingredients)?ingredients:[]).filter(x=>x&&Number(x.quantity)>0);
-    if(!list.length)return {total_weight_g:0,ingredient_weight_g:0,finished_weight_g:null,total_calories:0,total_protein_g:0,total_carbs_g:0,total_fat_g:0,total_fiber_g:0,calories_per_100g:0,protein_per_100g:0,carbs_per_100g:0,fat_per_100g:0,fiber_per_100g:0,unknownMetrics:[]};
+    if(!list.length)return {total_weight_g:0,ingredient_weight_g:0,finished_weight_g:null,total_calories:0,total_protein_g:0,total_carbs_g:0,total_fat_g:0,total_fiber_g:0,calories_per_100g:0,protein_per_100g:0,carbs_per_100g:0,fat_per_100g:0,fiber_per_100g:0,extended_nutrients_per_100g:Object.fromEntries(EXTENDED_NUTRIENT_KEYS.map(key=>[key,null])),extended_unknown_metrics:[...EXTENDED_NUTRIENT_KEYS],unknownMetrics:[]};
     let ingredientWeight=0;
     const unknownMetrics=new Set();
+    const extendedTotals=Object.fromEntries(EXTENDED_NUTRIENT_KEYS.map(key=>[key,0]));
+    const extendedMissing=new Set();
     const total=list.reduce((acc,x)=>{
       const grams=weightInGrams(x);
       if(grams===null)throw new Error(`No se puede calcular la receta: “${text(x.name)||'un ingrediente'}” está en ${normalizeUnit(x.unit||'g')} sin una conversión fiable a gramos.`);
@@ -786,6 +931,8 @@
       acc.carbs+=num(x.carbs_per_100g??x.carbs)*factor;
       acc.fat+=num(x.fat_per_100g??x.fat)*factor;
       acc.fiber+=num(x.fiber_per_100g??x.fiber)*factor;
+      const extended=extendedNutrientsOf(x);
+      for(const key of EXTENDED_NUTRIENT_KEYS){const v=optionalMetricNumber(extended[key]);if(v===null)extendedMissing.add(key);else extendedTotals[key]+=v*factor;}
       return acc;
     },{calories:0,protein:0,carbs:0,fat:0,fiber:0});
     const requested=finishedWeightG===null||finishedWeightG===undefined||text(finishedWeightG)===''?null:positiveMeta(finishedWeightG);
@@ -800,7 +947,8 @@
     const value=(key,raw)=>unknownMetrics.has(key)?0:round(raw);
     return {total_weight_g:round(effectiveWeight),ingredient_weight_g:round(ingredientWeight),finished_weight_g:requested,
       total_calories:value('calories',total.calories),total_protein_g:value('protein',total.protein),total_carbs_g:value('carbs',total.carbs),total_fat_g:value('fat',total.fat),total_fiber_g:value('fiber',total.fiber),
-      calories_per_100g:value('calories',total.calories*per100),protein_per_100g:value('protein',total.protein*per100),carbs_per_100g:value('carbs',total.carbs*per100),fat_per_100g:value('fat',total.fat*per100),fiber_per_100g:value('fiber',total.fiber*per100),unknownMetrics:[...unknownMetrics]};
+      calories_per_100g:value('calories',total.calories*per100),protein_per_100g:value('protein',total.protein*per100),carbs_per_100g:value('carbs',total.carbs*per100),fat_per_100g:value('fat',total.fat*per100),fiber_per_100g:value('fiber',total.fiber*per100),
+      extended_nutrients_per_100g:Object.fromEntries(EXTENDED_NUTRIENT_KEYS.map(key=>[key,extendedMissing.has(key)?null:round(extendedTotals[key]*per100)])),extended_unknown_metrics:[...extendedMissing],unknownMetrics:[...unknownMetrics]};
   }
 
   async function recipeCreationFingerprint(row){
@@ -829,7 +977,7 @@
     const totals=calculateRecipe(ingredients,finishedWeightRaw);if(!(totals.total_weight_g>0))throw new Error('La receta debe tener un peso total mayor que cero.');
     const c=await client();
     assertSameUser(uid);
-    const row={user_id:uid,name,notes:text(recipe?.notes),servings:Math.max(0.1,num(recipe?.servings)||1),ingredients,instructions,prep_time_minutes:prepTime,cook_time_minutes:cookTime,parent_recipe_id:parentRecipeId,total_weight_g:totals.total_weight_g,finished_weight_g:totals.finished_weight_g,calories_per_100g:totals.calories_per_100g,protein_per_100g:totals.protein_per_100g,carbs_per_100g:totals.carbs_per_100g,fat_per_100g:totals.fat_per_100g,fiber_per_100g:totals.fiber_per_100g};
+    const row={user_id:uid,name,notes:text(recipe?.notes),servings:Math.max(0.1,num(recipe?.servings)||1),ingredients,instructions,prep_time_minutes:prepTime,cook_time_minutes:cookTime,parent_recipe_id:parentRecipeId,total_weight_g:totals.total_weight_g,finished_weight_g:totals.finished_weight_g,calories_per_100g:totals.calories_per_100g,protein_per_100g:totals.protein_per_100g,carbs_per_100g:totals.carbs_per_100g,fat_per_100g:totals.fat_per_100g,fiber_per_100g:totals.fiber_per_100g,extended_nutrients_per_100g:normalizeExtendedNutrients(totals.extended_nutrients_per_100g)};
     const id=text(recipe?.id);
     if(id){const {data,error}=await c.from('nutrition_recipes').update({...row,updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',uid).select('*').single();if(error)throw error;assertSameUser(uid);return {ok:true,recipe:data,totals,userId:uid}}
 
@@ -1008,7 +1156,7 @@
       }
       return rows;
     }
-    const foods=options?.includeFoods===false?[]:await fetchAll('user_foods','id,name,brand,source,external_id,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,updated_at','name');
+    const foods=options?.includeFoods===false?[]:await fetchAll('user_foods','id,name,brand,source,external_id,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,updated_at','name');
     assertSameUser(uid);
     const history=await fetchAll('nutrition_consumption_history','id,consumed_date,meal_id,meal_item_id,meal_title,meal_type,meal_time,food_name,brand,quantity,unit,calories,protein_g,carbs_g,fat_g,item_snapshot,created_at','consumed_date');
     assertSameUser(uid);
@@ -1240,12 +1388,13 @@
     loadMealItems,
     setMealItemConsumed,
     recordConsumptionHistory,
+    syncActualConsumptionToPantry,
+    sanitizeActualFoodOverride,
     loadConsumptionHistory,
     saveAdditionalConsumption,
     deleteAdditionalConsumption,
     loadNutritionQualityReport,
     markUserFoodVerified,
-    applyNutritionLabelTranscription,
     applyNutritionLabelTranscription,
     loadFoodQualityHistory,
     loadRecipes,
@@ -1254,6 +1403,8 @@
     recordRecipePreparation,
     loadRecipePreparationHistory,
     calculateRecipe,
+    normalizeExtendedNutrients,
+    extendedNutrientsOf,
     recipeIngredientMissingMetrics,
     normalizeUnit,
     normalizePreparationState,

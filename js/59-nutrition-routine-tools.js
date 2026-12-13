@@ -293,7 +293,7 @@
   }
   function rowMatchesSnapshot(row,snapshot,fields){return fields.every(field=>comparableValue(row?.[field])===comparableValue(snapshot?.[field]))}
   const MEAL_RESTORE_FIELDS=['id','user_id','day','meal_type','meal_order','title','foods','calories','protein_g','carbs_g','fat_g','meal_time','description','save_request_id'];
-  const ITEM_RESTORE_FIELDS=['id','user_id','meal_id','catalog_id','user_food_id','source','external_id','data_source_label','data_source_url','nutrition_quality_status','nutrition_missing_fields','nutrition_verified_at','name','brand','quantity','unit','quantity_in_grams','preparation_state','density_g_per_ml','grams_per_unit','grams_per_portion','serving_size','calories_per_100g','protein_per_100g','carbs_per_100g','fat_per_100g','fiber_per_100g','ingredients','categories','labels','image_url','consumed','consumed_at'];
+  const ITEM_RESTORE_FIELDS=['id','user_id','meal_id','catalog_id','user_food_id','source','external_id','data_source_label','data_source_url','nutrition_quality_status','nutrition_missing_fields','nutrition_verified_at','name','brand','quantity','unit','quantity_in_grams','preparation_state','density_g_per_ml','grams_per_unit','grams_per_portion','serving_size','calories_per_100g','protein_per_100g','carbs_per_100g','fat_per_100g','fiber_per_100g','extended_nutrients','ingredients','categories','labels','image_url','consumed','consumed_at'];
 
   async function restoreLastDeletion(){
     if(undoBusy||!undoSnapshot)return;undoBusy=true;const snapshot=undoSnapshot;const button=undoToast?.querySelector('button');if(button){button.disabled=true;button.textContent='Restaurando…'}

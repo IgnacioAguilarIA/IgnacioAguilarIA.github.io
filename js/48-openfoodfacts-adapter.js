@@ -25,6 +25,20 @@
   function num(v){const n=Number(v);return Number.isFinite(n)?n:0}
   function firstNonEmpty(...values){for(const value of values){const s=text(value);if(s)return s}return ''}
   function hasNumericValue(value){return value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))}
+  function optionalNumber(value){return hasNumericValue(value)&&Number(value)>=0?Number(value):null}
+  function mineralMg(n,key){
+    const direct=n[`${key}_mg_100g`];if(hasNumericValue(direct))return Math.max(0,num(direct));
+    const raw=n[`${key}_100g`];if(!hasNumericValue(raw))return null;
+    const unit=text(n[`${key}_unit`]||'g').toLowerCase();
+    if(unit==='mg')return Math.max(0,num(raw));
+    if(unit==='ug'||unit==='µg'||unit==='mcg')return Math.max(0,num(raw)/1000);
+    return Math.max(0,num(raw)*1000);
+  }
+  function extendedNutrients(product){
+    const n=product?.nutriments||{};
+    return {fiber_g:optionalNumber(n.fiber_100g),sugars_g:optionalNumber(n.sugars_100g),saturated_fat_g:optionalNumber(n['saturated-fat_100g']??n.saturated_fat_100g),
+      sodium_mg:mineralMg(n,'sodium'),calcium_mg:mineralMg(n,'calcium'),iron_mg:mineralMg(n,'iron'),potassium_mg:mineralMg(n,'potassium')};
+  }
 
   function missingNutrition(product){
     const n=product?.nutriments||{};
@@ -73,6 +87,7 @@
       protein:num(product.nutriments?.proteins_100g),
       carbs:num(product.nutriments?.carbohydrates_100g),
       fat:num(product.nutriments?.fat_100g),
+      extendedNutrients:extendedNutrients(product),
       ingredients,
       categories,
       labels,

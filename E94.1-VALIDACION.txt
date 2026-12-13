@@ -1,0 +1,55 @@
+AGENDAFICH E94.1 — INFORME DE VALIDACIÓN
+Fecha de preparación: 12-12-2026
+Base: AgendaFICH E94 completa
+Alcance: corrección de la vista previa de macros en resultados de búsqueda de sustitutos.
+
+1. DIAGNÓSTICO
+- `searchWithLocalFirst` devuelve resultados normalizados para la interfaz con campos públicos `calories`, `protein`, `carbs` y `fat`.
+- La función de identificación de nutrientes faltantes usada por persistencia espera campos `calories_per_100g`, `protein_per_100g`, `carbs_per_100g` y `fat_per_100g`.
+- El diálogo E94 consultaba esa función antes de convertir el resultado de búsqueda al contrato persistido. Por eso podía interpretar los nutrientes disponibles como ausentes y no mostrarlos correctamente en el resultado.
+
+2. CORRECCIÓN
+- Se agregó un normalizador de búsqueda que acepta ambas familias de nombres de campo y también los datos nutricionales normalizados de Open Food Facts.
+- El cálculo de nutrientes faltantes se hace sobre los datos originales de búsqueda, incorporando alias como «energía» para calorías.
+- Cada resultado muestra kcal, proteínas, carbohidratos y grasas por 100 g mediante indicadores separados.
+- Los nutrientes no informados aparecen como «Sin dato», sin confundirlos con un cero real.
+- Se preservó el método de selección, el cálculo de gramos equivalentes, el guardado del sustituto y la sincronización con Despensa.
+- Se actualizó el identificador de caché del recurso JavaScript, de la hoja CSS y del service worker para evitar recursos obsoletos.
+
+3. PRUEBAS AUTOMATIZADAS
+- Suite Node completa: 511/511 aprobadas; 0 fallos.
+- Pruebas E94.1 agregadas: 3 (contrato público de búsqueda, energía faltante, representación explícita de macros).
+- Sintaxis JavaScript: 106/106 módulos aprobados.
+- Service worker (`sw.js`): sintaxis aprobada.
+- Auditoría SQL estática heredada: 15/15 comprobaciones aprobadas.
+
+4. PRUEBA VISUAL EN NAVEGADOR
+- Chromium headless a 390 px de ancho.
+- Búsqueda simulada con el mismo formato de datos público que utiliza la capa de catálogo.
+- Resultado completo verificado: 120 kcal, 14 g proteínas, 3 g carbohidratos y 7 g grasas por 100 g.
+- Resultado incompleto verificado: el campo «energía» se muestra como «Sin dato» y los otros macros disponibles se muestran numéricamente.
+- Selección del resultado verificada; los gramos calculados se actualizan (275 g en el caso de prueba).
+- Errores JavaScript de página: ninguno.
+- La prueba usa catálogo/Supabase simulados; no es una prueba de la página publicada ni de datos reales de la cuenta.
+
+5. INTEGRIDAD Y ALCANCE
+- Los archivos heredados congelados que siguen idénticos: 279/279. Se excluyeron del nuevo manifiesto únicamente los dos archivos nutricionales de E94 que cambian legítimamente: el CSS de sustitución y la prueba E94 correspondiente.
+- Archivos de aplicación modificados: `js/105-nutrition-actual-consumption-e92.js`, `css/170-nutrition-substitution-pantry-e94.css`, `index.html` y `sw.js`.
+- Archivo de pruebas modificado: `tests/nutrition-substitution-pantry-e94.test.cjs`.
+- No se modificaron `js/49`, `js/54`, `js/66`, `js/106`, los archivos SQL, el historial de consumo ni las RPC de despensa.
+- No se modificaron archivos de Entrenamiento, autenticación, controlador principal, Agenda ni Calendario.
+- No hay nuevas migraciones SQL ni acciones requeridas en Supabase.
+
+6. LIMITACIONES
+- La búsqueda y la persistencia reales dependen de los datos y la conectividad de la cuenta del usuario. El entorno de prueba usa datos simulados para reproducir el contrato de búsqueda.
+- No se comprobó la web publicada de GitHub Pages desde este entorno. Tras subir el parche, recargá con `Ctrl + Shift + R`.
+
+7. COMANDOS DE REPRODUCCIÓN
+- `node --test tests/*.test.cjs`
+- `for f in js/*.js; do node --check "$f" || exit 1; done`
+- `node --check sw.js`
+- `python tests/test_e87_3_sql_static.py`
+- `sha256sum -c E94.1-PROTEGIDOS.sha256`
+- `sha256sum -c E94.1-INTEGRIDAD.sha256`
+
+Resultado: validación local aprobada. No se ejecutaron cambios en Supabase.

@@ -10,7 +10,7 @@ const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const GROUP='123e4567-e89b-42d3-a456-426614174000';
 const ITEM='223e4567-e89b-42d3-a456-426614174001';
 
-function persistenceHarness(initialRows=[]){
+function persistenceHarness(initialRows=[],options={}){
   const rows=initialRows.map(row=>({...row}));
   const calls=[];
   let nextId=1;
@@ -44,6 +44,7 @@ function persistenceHarness(initialRows=[]){
     },select(value){this.selected=value;return this},eq(key,value){this.filters.push({kind:'eq',key,value});return this},like(key,value){this.filters.push({kind:'like',key,value});return this},in(key,value){this.inIds=value;this.filters.push({kind:'in',key,value});return this},upsert(payload,options){this.op='upsert';this.payload=payload;this.options=options;return this},delete(){this.op='delete';return this}};
     return query;
   }};
+  if(typeof options.rpc==='function')client.rpc=options.rpc;
   const dispatched=[];
   const document={readyState:'loading',addEventListener(){},dispatchEvent(event){dispatched.push(event);return true}};
   const window={};
@@ -110,6 +111,13 @@ test('E93 permite eliminar una comida adicional completa sin afectar comidas pla
   const result=await h.api.deleteAdditionalConsumption(GROUP,'user-1');
   assert.equal(result.ok,true);assert.equal(result.deleted,1);
   assert.deepEqual(h.rows.map(row=>row.id),['planned-row']);
+});
+
+test('la eliminación falla de forma segura si Supabase no reconoce la RPC de reversión',async()=>{
+  const initial=[{id:'row-1',user_id:'user-1',consumed_date:'2026-12-12',meal_item_id:`additional:${GROUP}:${ITEM}`}];
+  const h=persistenceHarness(initial,{rpc:async()=>({data:null,error:{code:'PGRST202',message:'Could not find the function'}})});
+  await assert.rejects(()=>h.api.deleteAdditionalConsumption(GROUP,'user-1'),/No se eliminó el historial ni se modificó el inventario/);
+  assert.equal(h.rows.length,1,'El historial debe conservarse para permitir revertir un descuento existente.');
 });
 
 test('E93 suma los macros adicionales al consumo real, sin mezclarlos con el planificado',()=>{

@@ -1,0 +1,33 @@
+AGENDAFICH E95.2.1 — INSTALACIÓN EN GITHUB
+
+ARCHIVO RECOMENDADO
+AgendaFICH_Actualizacion_E87_11_a_E95_2_1.zip
+
+El ZIP es incremental: contiene los archivos agregados o modificados respecto de la base E87.11, conservando las carpetas originales. No es necesario subir el proyecto completo si el repositorio ya contiene esa base.
+
+PASOS
+1. Descargá el ZIP incremental y extraé su contenido en una carpeta local.
+2. Abrí la carpeta extraída. Debés ver index.html y carpetas como css/, js/, sql/, tests/ y data/ (no una carpeta adicional que contenga todo el proyecto).
+3. En GitHub, entrá a la raíz del repositorio donde ya se encuentra index.html.
+4. Elegí Add file → Upload files.
+5. Arrastrá el contenido extraído, conservando las rutas y carpetas. No subas el ZIP como un único archivo.
+6. Confirmá los cambios (Commit changes) en la rama que publica GitHub Pages.
+7. Esperá a que GitHub Pages termine el despliegue y después recargá la página con Ctrl+Shift+R.
+
+UBICACIÓN DEL BOTÓN
+Alimentación → Más herramientas → Otras herramientas → «Configurar nutrición integral».
+La opción sigue apagada por defecto. El botón de configuración debe verse aunque el panel de nutrientes esté oculto.
+
+CACHÉ
+Esta entrega cambia la versión de index.html a ?v=e95.2.1 y la versión del service worker a agenda-fich-v98-shell-v15-e95-2-1. Si la aplicación ya estaba abierta, cerrá las pestañas de AgendaFICH, volvé a abrir el sitio y hacé una recarga forzada. El service worker nuevo reemplazará el anterior al activarse.
+
+IMPORTANTE
+- No ejecutes nuevamente migraciones SQL por esta corrección: no hay cambios de base de datos.
+- El SQL59 es una auditoría de solo lectura, pero contiene identificadores específicos de la exportación anterior. No lo publiques en un repositorio público.
+- No coloques todos los archivos en la raíz: conservá css/, js/, sql/, tests/ y data/.
+
+SI EL BOTÓN SIGUE SIN APARECER
+Abrí F12 → Network y comprobá que respondan 200:
+  ./js/107-nutrition-integral-e95.js?v=e95.2.1
+  ./css/171-nutrition-integral-e95.css?v=e95.2.1
+Después, en Console, revisá si aparece un error al cargar el módulo. El botón está incluido estáticamente en index.html, así que debe existir en el HTML publicado incluso antes de que se ejecute su JavaScript.

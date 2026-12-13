@@ -1,0 +1,49 @@
+/* Agenda FICH E94 — Sustituciones informativas y sincronización del consumo real con la despensa. */
+#e92ActualConsumptionModal .e94-substitution-tools{display:grid;justify-items:start;gap:8px;margin-top:10px;min-width:0}
+#e92ActualConsumptionModal .e94-substitution-toggle,
+#e92ActualConsumptionModal .e94-substitution-clear{min-height:34px;padding:7px 10px;border:1px solid var(--line,rgba(127,127,127,.25));border-radius:9px;background:var(--card,#111827);color:var(--text,#fff);font:inherit;font-size:.72rem;font-weight:800;cursor:pointer}
+#e92ActualConsumptionModal .e94-substitution-toggle{border-color:rgba(59,130,246,.45);color:var(--blue,#60a5fa)}
+#e92ActualConsumptionModal .e94-substitution-clear{color:var(--muted,#94a3b8)}
+#e92ActualConsumptionModal .e94-substitution-panel{display:grid;gap:9px;width:100%;min-width:0;padding:11px;border:1px solid var(--line,rgba(127,127,127,.25));border-radius:12px;background:var(--card,#111827);color:var(--text,#fff)}
+#e92ActualConsumptionModal .e94-substitution-panel[hidden]{display:none}
+#e92ActualConsumptionModal .e94-substitution-panel>p{margin:0;color:var(--muted,#94a3b8);font-size:.69rem;line-height:1.45}
+#e92ActualConsumptionModal .e94-substitution-panel label{display:grid;gap:5px;color:var(--text,#fff);font-size:.72rem;font-weight:750}
+#e92ActualConsumptionModal .e94-substitution-panel select,
+#e92ActualConsumptionModal .e94-substitution-search input{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid var(--line,#334155);border-radius:9px;background:var(--bg,#0f172a);color:var(--text,#fff);font:inherit;font-size:.76rem;color-scheme:dark}
+#e92ActualConsumptionModal .e94-substitution-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+#e92ActualConsumptionModal .e94-substitution-search button{min-height:38px;padding:7px 11px;border:1px solid transparent;border-radius:9px;background:var(--blue2,#2563eb);color:#fff;font:inherit;font-size:.73rem;font-weight:800;cursor:pointer}
+#e92ActualConsumptionModal .e94-substitution-results{display:grid;gap:6px;max-height:210px;overflow:auto}
+#e92ActualConsumptionModal .e94-substitution-result{display:grid;gap:4px;width:100%;padding:9px 10px;border:1px solid var(--line,rgba(127,127,127,.25));border-radius:9px;background:var(--card2,#1e293b);color:var(--text,#fff);text-align:left;cursor:pointer}
+#e92ActualConsumptionModal .e94-substitution-result strong{font-size:.75rem;overflow-wrap:anywhere}
+#e92ActualConsumptionModal .e94-substitution-result span{color:var(--muted,#94a3b8);font-size:.66rem}
+#e92ActualConsumptionModal .e94-substitution-result small{color:var(--muted,#94a3b8);font-size:.64rem;line-height:1.4;overflow-wrap:anywhere}
+#e92ActualConsumptionModal .e94-substitution-state{margin:5px 0 0;color:var(--blue,#60a5fa);font-size:.68rem;line-height:1.4;overflow-wrap:anywhere}
+#e92ActualConsumptionModal .e94-equivalence-note{padding:8px;border-radius:8px;background:rgba(59,130,246,.08);}
+#e92ActualConsumptionModal .e94-substitution-panel button:focus-visible{outline:3px solid var(--blue,#3b82f6);outline-offset:2px}
+body.light #e92ActualConsumptionModal .e94-substitution-panel select,
+body.light #e92ActualConsumptionModal .e94-substitution-search input{color-scheme:light}
+
+/* Vista «Consumo real» de Despensa. Los tokens son los mismos del modal general. */
+#nutritionPantryModal .nutrition-pantry-actual-list{display:grid;gap:10px}
+#nutritionPantryModal .nutrition-pantry-actual-row{display:grid;gap:6px;min-width:0;padding:13px;border:1px solid var(--line,rgba(127,127,127,.2));border-radius:13px;background:var(--card2,rgba(127,127,127,.07));color:var(--text,inherit)}
+#nutritionPantryModal .nutrition-pantry-actual-row .nutrition-pantry-name{overflow-wrap:anywhere}
+#nutritionPantryModal .nutrition-pantry-actual-quantity{color:var(--text,inherit);font-size:.75rem;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#nutritionPantryModal .nutrition-pantry-actual-status{justify-self:start;padding:4px 8px;border:1px solid var(--line,rgba(127,127,127,.2));border-radius:999px;font-size:.67rem;font-weight:800}
+#nutritionPantryModal .nutrition-pantry-actual-status.is-complete{color:var(--success,#16a34a)}
+#nutritionPantryModal .nutrition-pantry-actual-status.is-partial{color:var(--warning,#d97706)}
+#nutritionPantryModal .nutrition-pantry-actual-status.is-unmatched{color:var(--muted,#94a3b8)}
+#nutritionPantryModal .nutrition-pantry-actual-status.is-not_applicable{color:var(--muted,#94a3b8)}
+#nutritionPantryModal .nutrition-pantry-actual-row button{justify-self:start}
+@media(max-width:560px){#e92ActualConsumptionModal .e94-substitution-panel{padding:9px}#e92ActualConsumptionModal .e94-substitution-search{grid-template-columns:minmax(0,1fr)}#e92ActualConsumptionModal .e94-substitution-search button{width:100%}}
+
+/* E94.1 — vista de macros explícita y legible en cada resultado de búsqueda. */
+#e92ActualConsumptionModal .e94-substitution-result{gap:8px}
+#e92ActualConsumptionModal .e94-substitution-result-name{display:grid;gap:2px;min-width:0}
+#e92ActualConsumptionModal .e94-substitution-result-name>strong{color:var(--text,#fff);font-size:.78rem;line-height:1.35}
+#e92ActualConsumptionModal .e94-substitution-result-name>small{color:var(--muted,#94a3b8);font-size:.66rem;line-height:1.3}
+#e92ActualConsumptionModal .e94-substitution-macros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;min-width:0}
+#e92ActualConsumptionModal .e94-substitution-macro{display:grid;gap:2px;min-width:0;padding:6px 7px;border:1px solid var(--line,rgba(127,127,127,.2));border-radius:7px;background:rgba(127,127,127,.07)}
+#e92ActualConsumptionModal .e94-substitution-macro b{color:var(--muted,#94a3b8);font-size:.59rem;font-weight:800;letter-spacing:.02em}
+#e92ActualConsumptionModal .e94-substitution-macro strong{color:var(--text,#fff);font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#e92ActualConsumptionModal .e94-substitution-macro.is-missing strong{color:var(--muted,#94a3b8);font-size:.62rem;font-weight:650}
+@media(max-width:460px){#e92ActualConsumptionModal .e94-substitution-macros{grid-template-columns:repeat(2,minmax(0,1fr))}}

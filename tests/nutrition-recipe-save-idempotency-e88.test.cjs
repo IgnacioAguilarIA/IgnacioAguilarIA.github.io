@@ -78,7 +78,7 @@ function recipe(overrides = {}) {
 }
 
 
-test('E87.8 and E92 preserve the historical baseline except for the three explicit Nutrition modules', () => {
+test('E95 preserves the historical baseline except for the approved nutrition catalog and persistence extensions', () => {
   const crypto = require('node:crypto');
   const baseline = read('E87.7-PROTEGIDOS.sha256').split(/\r?\n/).filter(Boolean);
   assert.equal(baseline.length, 278);
@@ -89,10 +89,10 @@ test('E87.8 and E92 preserve the historical baseline except for the three explic
     const [, expected, relative] = match;
     const actual = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, relative))).digest('hex');
     if (actual !== expected) changed.push(relative);
-    if (!['js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js'].includes(relative)) assert.equal(actual, expected, `Cambio no autorizado: ${relative}`);
+    if (!['js/47-nutrition-food-catalog.js','js/48-openfoodfacts-adapter.js','js/50-nutrition-food-autocomplete.js','js/58-nutrition-advanced.js','js/59-nutrition-routine-tools.js','js/63-nutrition-week-plan-editor.js','js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js','js/66-nutrition-pantry.js'].includes(relative)) assert.equal(actual, expected, `Cambio no autorizado: ${relative}`);
   }
-  assert.deepEqual(changed.sort(), ['js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js'].sort());
-  assert.match(read('index.html'), /49-nutrition-persistence\.js\?v=e87\.8/);
+  assert.deepEqual(changed.sort(), ['js/47-nutrition-food-catalog.js','js/48-openfoodfacts-adapter.js','js/50-nutrition-food-autocomplete.js','js/58-nutrition-advanced.js','js/59-nutrition-routine-tools.js','js/63-nutrition-week-plan-editor.js','js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js','js/66-nutrition-pantry.js'].sort());
+  assert.match(read('index.html'), /49-nutrition-persistence\.js\?v=e94/);
 });
 
 test('E88 SQL adds only nullable creation metadata and a per-user unique partial index', () => {

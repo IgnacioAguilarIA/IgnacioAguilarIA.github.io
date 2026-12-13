@@ -34,7 +34,8 @@
       &&!!a.consumed===!!b.consumed
       &&String(a.consumed_at||'')===String(b.consumed_at||'')
       &&String(a.meal_id||'')===String(b.meal_id||'')
-      &&String(a.actual_quantity_g??'')===String(b.actual_quantity_g??'');
+      &&String(a.actual_quantity_g??'')===String(b.actual_quantity_g??'')
+      &&JSON.stringify(a.actual_food_override??null)===JSON.stringify(b.actual_food_override??null);
   }
   function withItemSyncLock(userId,itemId,operation){
     const key=`${String(userId)}::${String(itemId)}`;
@@ -50,11 +51,11 @@
       const rows=value?.items;
       if(Array.isArray(rows)){
         const item=rows.find(x=>String(x.id)===String(id));
-        if(item){item.consumed=!!entry.consumed;item.consumed_at=entry.consumed?entry.consumed_at:null;if(entry.consumed&&Number.isFinite(Number(entry.actual_quantity_g)))item.actual_consumed_quantity_g=Number(entry.actual_quantity_g);else if(!entry.consumed)delete item.actual_consumed_quantity_g;writeItemCache(String(item.meal_id||key.slice(key.indexOf('::')+2)),rows,owner)}
+        if(item){item.consumed=!!entry.consumed;item.consumed_at=entry.consumed?entry.consumed_at:null;if(entry.consumed&&Number.isFinite(Number(entry.actual_quantity_g)))item.actual_consumed_quantity_g=Number(entry.actual_quantity_g);else if(!entry.consumed)delete item.actual_consumed_quantity_g;if(entry.consumed&&entry.actual_food_override)item.actual_food_override=entry.actual_food_override;else delete item.actual_food_override;delete item.actual_food_override_pending;writeItemCache(String(item.meal_id||key.slice(key.indexOf('::')+2)),rows,owner)}
       }
     }
   }
-  function queuePending(item,next,userId=uid(),queuedAt=new Date().toISOString(),expectedPrevious=undefined,actualQuantityG=null){
+  function queuePending(item,next,userId=uid(),queuedAt=new Date().toISOString(),expectedPrevious=undefined,actualQuantityG=null,actualFoodOverride=null){
     const queue=readPending(userId);const id=String(item.id);
     // If another operation changed this item while a request was in flight, keep
     // that newer queue entry instead of overwriting it with an older failed request.
@@ -62,7 +63,9 @@
       if(uid()===userId)notifySync('pending','Hay un cambio de consumo más reciente pendiente de sincronización.',userId);
       return true;
     }
-    queue[id]={consumed:!!next,consumed_at:next?new Date(queuedAt).toISOString():null,queued_at:String(queuedAt),meal_id:String(item.meal_id||''),...(next&&Number.isFinite(Number(actualQuantityG))?{actual_quantity_g:Number(actualQuantityG)}:{})};
+    const safeOverride=next?window.AgendaNutritionData?.sanitizeActualFoodOverride?.(actualFoodOverride):null;
+    queue[id]={consumed:!!next,consumed_at:next?new Date(queuedAt).toISOString():null,queued_at:String(queuedAt),meal_id:String(item.meal_id||''),...(next&&Number.isFinite(Number(actualQuantityG))?{actual_quantity_g:Number(actualQuantityG)}:{}),...(next?{actual_food_override:safeOverride||null}:{})};
+    if(next){item.actual_food_override=safeOverride||null;item.actual_food_override_pending=true;}else{delete item.actual_food_override;delete item.actual_food_override_pending;}
     if(!writePending(queue,userId)){if(uid()===userId)notifySync('error','No se pudo guardar localmente el cambio pendiente de consumo.',userId);return false}
     if(uid()===userId)notifySync('pending',navigator.onLine?'Cambio de consumo pendiente de sincronización.':'Sin conexión: el cambio quedó guardado en este dispositivo.',userId);
     return true;
@@ -83,7 +86,8 @@
             const before=readPending(owner);const entry=before[id];
             if(!entry)return {state:'already-removed'};
             const actualQuantityG=entry.actual_quantity_g!==undefined&&Number.isFinite(Number(entry.actual_quantity_g))?Number(entry.actual_quantity_g):null;
-            const result=await window.AgendaNutritionData.setMealItemConsumed(id,!!entry.consumed,entry.consumed_at,entry.queued_at,owner,actualQuantityG);
+            const result=await window.AgendaNutritionData.setMealItemConsumed(id,!!entry.consumed,entry.consumed_at,entry.queued_at,owner,actualQuantityG,entry.actual_food_override||null);
+            if(result?.pantrySyncWarning)notifySync('warning',result.pantrySyncWarning,owner);
             if(uid()!==owner)return {state:'account-changed'};
             if(result?.ok===false||result?.skipped)throw new Error('Supabase no confirmó el cambio.');
             // The row can be saved even if the history upsert failed; do not drop its retry.
@@ -160,7 +164,7 @@
       const cached=Array.isArray(entry?.items)?entry.items:[];
       let changed=false;const today=dateKeyInCordoba(new Date());
       cached.forEach(item=>{
-        if(item.persisted&&item.consumed&&item.consumed_at&&dateKeyInCordoba(item.consumed_at)!==today){item.consumed=false;item.consumed_at=null;changed=true;}
+        if(item.persisted&&item.consumed&&item.consumed_at&&dateKeyInCordoba(item.consumed_at)!==today){item.consumed=false;item.consumed_at=null;delete item.actual_consumed_quantity_g;delete item.actual_food_override;changed=true;}
       });
       if(changed)writeItemCache(mealId,cached,owner);
       return cached;
@@ -188,7 +192,9 @@
           const cached=cachedById.get(String(item.id));
           const actual=queued&&queued.actual_quantity_g!==undefined?Number(queued.actual_quantity_g):Number(cached?.actual_consumed_quantity_g);
           const withActual=consumed&&Number.isFinite(actual)?{actual_consumed_quantity_g:actual}:{};
-          return {...item,...withActual,persisted:true,consumed,consumed_at:consumed?stamp:null};
+          const queuedHasOverride=!!queued&&Object.prototype.hasOwnProperty.call(queued,'actual_food_override');
+          const actualFoodOverride=consumed?(queuedHasOverride?queued.actual_food_override:(cached?.actual_food_override||null)):null;
+          return {...item,...withActual,...(queuedHasOverride?{actual_food_override:actualFoodOverride||null,actual_food_override_pending:true}:(actualFoodOverride?{actual_food_override:actualFoodOverride}:{})),persisted:true,consumed,consumed_at:consumed?stamp:null};
         });
         // Una respuesta online vacía es autoritativa: no resucitamos alimentos
         // que fueron eliminados y permanecen solo en una copia local antigua.
@@ -245,26 +251,28 @@
           const checked=!!item.consumed;
           const qty=Number(item.quantity)||0;
           const unit=item.unit||'g';
-          const calories=Number(item.calories_per_100g)||0;
-          const protein=Number(item.protein_per_100g)||0;
-          const carbs=Number(item.carbs_per_100g)||0;
-          const fat=Number(item.fat_per_100g)||0;
+          const actualFood=checked&&item.actual_food_override?{...item,...item.actual_food_override}:item;
+          const calories=Number(actualFood.calories_per_100g)||0;
+          const protein=Number(actualFood.protein_per_100g)||0;
+          const carbs=Number(actualFood.carbs_per_100g)||0;
+          const fat=Number(actualFood.fat_per_100g)||0;
           const weight=item.__fallback?null:grams(item);
           const actual=Number(item.actual_consumed_quantity_g);
           const hasActual=checked&&Number.isFinite(actual)&&actual>=0;
           const factor=item.__fallback?1:(hasActual?actual/100:(weight===null?0:weight/100));
           const prep=item.preparation_state&&item.preparation_state!=='unspecified'?(item.preparation_state==='raw'?' · Crudo':item.preparation_state==='cooked'?' · Cocido':' · Preparado'):'';
           const qtyLabel=item.__fallback?'Plan completo':`${fmt(qty)} ${esc(unit)}${weight!==null?` (≈ ${fmt(weight)} g)`:''}${prep}`;
-          const missing=new Set(missingMetrics(item));
+          const missing=new Set(missingMetrics(actualFood));
           const plannedMacros=(!item.__fallback&&weight===null&&!hasActual)?'Sin equivalencia confirmada a gramos. Podés ingresar manualmente lo que consumiste.': [
             missing.has('calories')?'Calorías: dato faltante':`${fmt(calories*factor)} kcal`,
             missing.has('protein')?'Proteínas: dato faltante':`P ${fmt(protein*factor)} g`,
             missing.has('carbs')?'Carbohidratos: dato faltante':`C ${fmt(carbs*factor)} g`,
             missing.has('fat')?'Grasas: dato faltante':`G ${fmt(fat*factor)} g`
           ].join(' · ')+(missing.size?' · Datos incompletos':'');
-          const sourceLabel=String(item.data_source_label||item.sourceLabel||'').trim();
+          const sourceLabel=String(actualFood.data_source_label||actualFood.sourceLabel||'').trim();
+          const replacementLabel=checked&&item.actual_food_override?.name?`Sustituto registrado: ${esc(item.actual_food_override.name)}${item.actual_food_override.brand?` · ${esc(item.actual_food_override.brand)}`:''} · `:'';
           const macroLabel=checked
-            ? `${hasActual?`${fmt(actual)} g realmente consumidos · `:''}${plannedMacros}${sourceLabel?` · Procedencia: ${esc(sourceLabel)}`:''}`
+            ? `${replacementLabel}${hasActual?`${fmt(actual)} g realmente consumidos · `:''}${plannedMacros}${sourceLabel?` · Procedencia: ${esc(sourceLabel)}`:''}`
             : `${qtyLabel} · ${plannedMacros}${sourceLabel?` · Procedencia: ${esc(sourceLabel)}`:''} · Pendiente`;
           return `<div class="nutrition-consumption-item ${checked?'is-consumed':''}">
             <span class="nutrition-consumption-check" aria-hidden="true">${checked?'✓':''}</span>
@@ -295,7 +303,7 @@
     });
   }
 
-  async function persistItemConsumption(item,next,owner=uid(),actualQuantityG=null){
+  async function persistItemConsumption(item,next,owner=uid(),actualQuantityG=null,actualFoodOverride=null){
     if(uid()!==owner)throw new Error('La cuenta activa cambió antes de sincronizar el consumo.');
     if(!(item.persisted&&item.id)){if(item.id)writeFallback(item.id,!!next,owner);return {ok:true,local:true}}
     return withItemSyncLock(owner,item.id,async()=>{
@@ -306,11 +314,12 @@
         try{
           const save=window.AgendaNutritionData?.setMealItemConsumed;
           if(typeof save!=='function')throw new Error('No está disponible el guardado del estado de consumo.');
-          const result=await save(item.id,!!next,null,operationStartedAt,owner,actualQuantityG);
+          const result=await save(item.id,!!next,null,operationStartedAt,owner,actualQuantityG,actualFoodOverride);
+          if(result?.pantrySyncWarning)notifySync('warning',result.pantrySyncWarning,owner);
           if(uid()!==owner)throw new Error('La cuenta cambió durante el guardado del consumo; el cambio seguirá pendiente para la cuenta original.');
           if(result?.ok===false||result?.skipped)throw new Error('No se pudo confirmar el guardado del estado de consumo.');
           if(result?.historyOk===false){
-            if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG))throw new Error(`El consumo se guardó, pero no se pudo conservar un reintento del historial: ${result.historyError||'error de historial'}`);
+            if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG,actualFoodOverride))throw new Error(`El consumo se guardó, pero no se pudo conservar un reintento del historial: ${result.historyError||'error de historial'}`);
             notifySync('warning',`Consumo guardado; el historial sigue pendiente y se reintentará. Revisá sql/07-nutrition-advanced.sql. ${result.historyError||''}`.trim(),owner);
             return {ok:true,pending:true,historyPending:true};
           }
@@ -323,38 +332,45 @@
           if(pendingAtStart){delete queue[String(item.id)];if(!writePending(queue,owner))throw new Error('El consumo se guardó, pero no se pudo actualizar la cola local.');}
           clearFallback(item.id,owner);
           if(!Object.keys(readPending(owner)).length)notifySync('saved','Consumo sincronizado con tu cuenta.',owner);
-          return {ok:true};
+          return {ok:true,pantrySyncWarning:result?.pantrySyncWarning||null,pantrySync:result?.pantrySync||null};
         }catch(err){
-          if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG))throw err;
+          if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG,actualFoodOverride))throw err;
           return {ok:true,pending:true,error:err};
         }
       }
-      if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG))throw new Error('No se pudo guardar el cambio sin conexión.');
+      if(!queuePending(item,next,owner,operationStartedAt,pendingAtStart,actualQuantityG,actualFoodOverride))throw new Error('No se pudo guardar el cambio sin conexión.');
       return {ok:true,pending:true};
     });
   }
 
-  async function toggleItem(card,item,next,actualQuantityG=null){
+  async function toggleItem(card,item,next,actualQuantityG=null,actualFoodOverride=null){
     const owner=uid();
     const previous=!!item.consumed;
     const previousAt=item.consumed_at||null;
     const previousActual=item.actual_consumed_quantity_g;
+    const previousOverride=item.actual_food_override?{...item.actual_food_override}:null;
     item.consumed=!!next;
     item.consumed_at=item.consumed?new Date().toISOString():null;
     if(item.consumed&&actualQuantityG!==null&&actualQuantityG!==undefined&&Number.isFinite(Number(actualQuantityG))){item.actual_consumed_quantity_g=Number(actualQuantityG);delete item.consumption_history;}
-    else if(!item.consumed){delete item.actual_consumed_quantity_g;delete item.consumption_history;}
+    if(item.consumed){
+      if(actualFoodOverride){const safe=window.AgendaNutritionData?.sanitizeActualFoodOverride?.(actualFoodOverride);if(safe)item.actual_food_override=safe;else delete item.actual_food_override;}
+      else delete item.actual_food_override;
+    }else{delete item.actual_consumed_quantity_g;delete item.actual_food_override;delete item.consumption_history;}
     renderCardItems(card,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[]);
     writeItemCache(card.dataset.mealId,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[],owner);
     setPanelBusy(card,true);
     emitChange({mealId:String(card.dataset.mealId||''),itemId:item.id?String(item.id):null,item:{...item},consumed:item.consumed});
     try{
-      await persistItemConsumption(item,item.consumed,owner,actualQuantityG);
+      const persisted=await persistItemConsumption(item,item.consumed,owner,actualQuantityG,actualFoodOverride);
+      item.pantry_sync_warning=persisted?.pantrySyncWarning||null;
+      item.pantry_sync_result=persisted?.pantrySync||null;
       if(uid()!==owner)return false;
     }catch(err){
       if(uid()!==owner)return false;
       item.consumed=previous;
       item.consumed_at=previousAt;
       if(previousActual!==undefined)item.actual_consumed_quantity_g=previousActual;else delete item.actual_consumed_quantity_g;
+      if(previousOverride)item.actual_food_override=previousOverride;else delete item.actual_food_override;
       if(item.id){if(item.persisted)clearFallback(item.id,owner);else writeFallback(item.id,previous,owner)}
       renderCardItems(card,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[]);
       writeItemCache(card.dataset.mealId,cache.get(cacheKey(card.dataset.mealId,owner))?.items||[],owner);
@@ -377,26 +393,29 @@
     const items=await getItems(id);
     if(uid()!==owner)throw new Error('La cuenta activa cambió; no se guardó el consumo.');
     const byId=new Map(items.map(item=>[String(item.id),item]));
-    let saved=0,failed=0;
+    let saved=0,failed=0,pantrySyncWarnings=0,pantrySyncIncomplete=0;
     for(const entry of entries){
       if(uid()!==owner)throw new Error('La cuenta activa cambió durante el registro.');
       const item=byId.get(String(entry?.itemId||''));
       if(!item)continue;
       if(item.__fallback){
-        if(entry?.registerFull&&!item.consumed){if(await toggleItem(card,item,true,null))saved++;else failed++;}
-        else if(entry?.quantityG===0&&item.consumed){if(await toggleItem(card,item,false,null))saved++;else failed++;}
+        if(entry?.registerFull&&!item.consumed){if(await toggleItem(card,item,true,null,null))saved++;else failed++;}
+        else if(entry?.quantityG===0&&item.consumed){if(await toggleItem(card,item,false,null,null))saved++;else failed++;}
         continue;
       }
       const amount=Number(entry?.quantityG);
       if(!Number.isFinite(amount)||amount<0||amount>50000){failed++;continue;}
       const next=amount>0;
+      const safeOverride=next?window.AgendaNutritionData?.sanitizeActualFoodOverride?.(entry?.foodOverride):null;
+      const priorOverride=item.actual_food_override?window.AgendaNutritionData?.sanitizeActualFoodOverride?.(item.actual_food_override):null;
+      const overrideChanged=JSON.stringify(safeOverride||null)!==JSON.stringify(priorOverride||null);
       const previousAmount=Number(item.actual_consumed_quantity_g);
-      const alreadySame=next&&item.consumed&&Number.isFinite(previousAmount)&&Math.abs(previousAmount-amount)<0.0001;
+      const alreadySame=next&&item.consumed&&Number.isFinite(previousAmount)&&Math.abs(previousAmount-amount)<0.0001&&!overrideChanged;
       if(alreadySame||(!next&&!item.consumed))continue;
-      const ok=await toggleItem(card,item,next,next?amount:null);
-      if(ok)saved++;else failed++;
+      const ok=await toggleItem(card,item,next,next?amount:null,safeOverride);
+      if(ok){saved++;if(item.pantry_sync_warning)pantrySyncWarnings++;else if(['partial','unmatched'].includes(String(item.pantry_sync_result?.status||'')))pantrySyncIncomplete++;}else failed++;
     }
-    return {ok:failed===0,saved,failed};
+    return {ok:failed===0,saved,failed,pantrySyncWarnings,pantrySyncIncomplete};
   }
 
   async function toggleAll(card,items,next){
@@ -441,9 +460,12 @@
         const history=historyByItem.get(String(item.id));
         if(history&&item.consumed){
           item.consumption_history=history;
+          const snapshot=history.item_snapshot&&typeof history.item_snapshot==='object'?history.item_snapshot:{};
+          if(snapshot.actual_food_override?.name&&!item.actual_food_override_pending)item.actual_food_override=snapshot.actual_food_override;
+          else if(!item.actual_food_override_pending)delete item.actual_food_override;
           if(String(history.unit||'').toLowerCase()==='g'&&Number.isFinite(Number(history.quantity)))item.actual_consumed_quantity_g=Number(history.quantity);
           else delete item.actual_consumed_quantity_g;
-        }else if(!item.consumed){delete item.consumption_history;delete item.actual_consumed_quantity_g;}
+        }else if(!item.consumed){delete item.consumption_history;delete item.actual_consumed_quantity_g;delete item.actual_food_override;}
       });
       writeItemCache(mealId,items,owner);
       if(items.length)renderCardItems(card,items);

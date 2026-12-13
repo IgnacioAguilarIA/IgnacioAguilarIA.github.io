@@ -51,7 +51,7 @@ test('E74: no introduce dependencias JavaScript ni cambios de base de datos', ()
   assert.equal(fs.existsSync(path.join(ROOT, 'js', '91-design-system-e74.js')), false);
 });
 
-test('E74: conserva los archivos protegidos; solo la persistencia nutricional cambia en E87.8', () => {
+test('E74: conserva los archivos protegidos y permite la extensión nutricional E95', () => {
   const manifest = fs.readFileSync(path.join(ROOT, 'E72-PROTEGIDOS.sha256'), 'utf8');
   const entries = manifest.split(/\r?\n/).filter(Boolean);
   assert.equal(entries.length, 278);
@@ -59,7 +59,7 @@ test('E74: conserva los archivos protegidos; solo la persistencia nutricional ca
     const match = entry.match(/^([a-f0-9]{64})\s+\*?(.+)$/);
     assert.ok(match, `Línea inválida en el manifiesto: ${entry}`);
     const [, expected, relative] = match;
-    if (['js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js'].includes(relative)) continue;
+    if (['js/47-nutrition-food-catalog.js','js/48-openfoodfacts-adapter.js','js/50-nutrition-food-autocomplete.js','js/58-nutrition-advanced.js','js/59-nutrition-routine-tools.js','js/63-nutrition-week-plan-editor.js','js/49-nutrition-persistence.js','js/54-nutrition-consumption.js','js/55-nutrition-live-summary.js','js/66-nutrition-pantry.js'].includes(relative)) continue;
     const filePath = path.join(ROOT, relative);
     assert.ok(fs.existsSync(filePath), `No existe el archivo protegido ${relative}`);
     assert.equal(sha256(filePath), expected, `Cambió un archivo protegido: ${relative}`);

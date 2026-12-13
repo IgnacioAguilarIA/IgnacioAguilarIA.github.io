@@ -1,47 +1,64 @@
-# AgendaFICH E93 — Parte 2: registro de comidas adicionales
+# AgendaFICH E95 — Seguimiento nutricional integral opcional
 
-**Versión acumulativa basada en E92.1 + Parte 2 E93.** Incluye el registro de gramos reales dentro de comidas planificadas y un bloque independiente para registrar comidas/alimentos adicionales que efectivamente se consumieron, pero no estaban en la dieta semanal.
+**E95 amplía Alimentación sin cambiar la vista habitual de calorías, proteínas, carbohidratos y grasas.** La nueva herramienta es opt-in por cuenta: cada usuario decide si quiere mostrarla y el valor inicial es `false`.
 
-Para el detalle técnico, los controles, las pruebas y el checklist manual, leé `E93-VALIDACION.txt`. La integridad global está registrada en `E93-INTEGRIDAD.sha256`; los archivos protegidos de Entrenamiento y demás módulos estables están registrados en `E93-PROTEGIDOS.sha256`.
+## Qué incorpora
 
-## E93 Parte 2: comidas adicionales
-- Agrega al final de Alimentación una sección **Comidas adicionales consumidas** y el botón **＋ Registrar comida**.
-- Permite crear un registro adicional con nombre, búsqueda de alimentos en tus catálogos y en Open Food Facts cuando está disponible, cantidades en gramos y cálculo previo de calorías, proteínas, carbohidratos y grasas.
-- Permite editar las cantidades/alimentos y eliminar una comida adicional completa.
-- Los adicionales se suman a los macros **consumidos**, pero nunca a los macros **planificados**, al contador de alimentos del plan ni a la dieta semanal.
-- Los registros se guardan como filas independientes de `nutrition_consumption_history`, con IDs propios y metadatos `entry_type=additional_consumption`. No se crean ni modifican filas de `nutrition_meals` o `nutrition_meal_items`.
-- La sección y el diálogo utilizan estilos aislados y los tokens de tema globales; no cambian estilos de Entrenamiento ni de otras secciones.
-- Los registros adicionales de esta entrega se asocian a la fecha actual de Argentina. Al consultar otro día de la semana, esos macros no se mezclan con el resumen del día seleccionado.
+- Una opción **«Configurar nutrición integral»** dentro de **Más herramientas** de Alimentación.
+- Preferencia guardada por `user_id` en `nutrition_preferences.show_extended_nutrition`, protegida por las políticas RLS existentes.
+- Panel opcional con fibra, azúcares, grasas saturadas, sodio, calcio, hierro y potasio.
+- Comparación de valores planificados y consumidos para el día actual y resumen histórico de los últimos siete días.
+- Datos por 100 g normalizados: fibra, azúcares y grasas saturadas en gramos; sodio, calcio, hierro y potasio en miligramos.
+- Integración con Open Food Facts, catálogo propio, alimentos personalizados, sustituciones, comidas planificadas, consumos adicionales y recetas.
+- Nutrientes adicionales guardados en snapshots para que una edición posterior del catálogo no reescriba el historial.
+- Campos opcionales al crear/editar alimentos propios. Se completan solo si la etiqueta o fuente informa el nutriente.
+- Compatibilidad con respaldos de datos de alimentos y snapshots de recetas.
 
-## Contenido acumulado de E92.1
+## Comportamiento por defecto
 
-**Versión de trabajo basada en el paquete E87.11, con corrección visual E92.1.** Esta entrega implementa únicamente el registro ajustable de cantidades realmente consumidas dentro de las comidas planificadas. La dieta semanal conserva sus cantidades originales; el consumo real queda registrado en el historial nutricional existente.
+La herramienta está **desactivada y oculta por defecto para todas las cuentas**. Para activarla, abrir **Alimentación → Más herramientas → Otras herramientas → Configurar nutrición integral** y marcar la opción. Para ocultarla nuevamente, usar **Preferencias** dentro del panel o volver al botón de configuración. La elección de una cuenta no cambia la de otra ni el resumen habitual de macros.
 
-Para conocer el alcance, las comprobaciones, los límites y el checklist manual, leé `E92-VALIDACION.txt`.
+Los valores ausentes se muestran como **«Sin dato»**; cuando hay información solo para algunos alimentos, se muestra un valor parcial junto con su cobertura. Un cero solo se presenta cuando la fuente confirma cero. No se crean objetivos nutricionales ni recomendaciones médicas.
 
-## Qué incluye E92 Parte 1
-- Al presionar **Consumir** o **Registrar comida** en una comida planificada se abre un diálogo con una fila por alimento y su cantidad planificada como referencia.
-- Se pueden ingresar los gramos realmente consumidos para cada alimento. `0 g` significa que ese alimento no se consumió.
-- El diálogo calcula calorías, proteínas, carbohidratos y grasas antes de guardar.
-- El historial guarda cantidades reales en gramos y una instantánea de la cantidad/unidad planificadas; no altera las filas del plan semanal.
-- Se puede reabrir una comida consumida y corregir sus cantidades.
-- El reintento offline conserva la cantidad real introducida.
+## Instalación de E95
 
-La corrección E92.1 alinea el diálogo con los tokens reales del tema global (`--card`, `--card2`, `--line`, `--text`, `--muted`, etc.) y permite que cambie inmediatamente entre tema claro y oscuro, incluso mientras permanece abierto. También renueva la versión de caché del CSS.
+1. En Supabase, ejecutar `sql/53-nutrition-integral-preferences-and-data-e95.sql` una sola vez. Requiere las migraciones previas 01, 06 y 07 de Alimentación.
+2. Ejecutar `sql/54-nutrition-integral-postcheck-e95.sql` y confirmar que todos los controles resulten `PASS`.
+3. Subir el parche incremental E94.1 → E95 conservando las rutas de `index.html`, `css/`, `js/`, `sql/` y `tests/`.
+4. Publicar y recargar el sitio con `Ctrl + Shift + R`. En una instalación con service worker, el nuevo identificador E95 renueva la caché.
 
-E93 incorpora la Parte 2 descrita arriba. No agrega migraciones SQL ni cambia el esquema de Supabase.
+No ejecutar los SQL 53/54 como archivos separados sin leer su precondición. SQL54 es solo lectura y no cambia datos.
 
-## Validación
+## Alcance protegido
 
+Los cambios de aplicación se limitan a Alimentación, la carga de sus recursos y la caché. No se modificaron archivos de Entrenamiento, autenticación, controlador compartido, Agenda ni Calendario. La preferencia individual reutiliza `nutrition_preferences` y sus políticas RLS; no se agregan tablas nuevas.
 
-## Referencia del paquete base E87.11
+## Validación local
 
-**Leé primero `INFORMACION_COMPLETA_DEL_PROYECTO.txt`.** Ese archivo reúne el contexto general, arquitectura, funcionalidades, reglas para proteger Entrenamiento, estado de Supabase, riesgos pendientes, cómo probar y el apéndice documental consolidado.
+- `node --test tests/*.test.cjs`
+- `for f in js/*.js; do node --check "$f" || exit 1; done`
+- `node --check sw.js`
+- `python tests/test_e87_3_sql_static.py`
+- `sha256sum -c E95-PROTEGIDOS.sha256`
+- `sha256sum -c E95-INTEGRIDAD.sha256`
 
-El texto de esta sección describe únicamente los antecedentes de compactación del paquete base E87.11; no describe los cambios de E92. Para esta entrega, la versión vigente, los archivos modificados y las pruebas realizadas están detallados arriba y en `E93-VALIDACION.txt`. Las capturas PNG de auditorías de navegador y cachés temporales excluidas del paquete compacto original no forman parte de esta entrega.
+Consultá `E95-VALIDACION.txt` para los resultados exactos. Las pruebas automatizadas locales no sustituyen la ejecución de SQL53/54 ni una comprobación real en la cuenta Supabase de producción.
 
-Pruebas Node: `node --test tests/*.test.cjs`
+## E95.1 — Enriquecimiento seguro de alimentos y comidas existentes
 
-Comprobación de sintaxis: `for f in js/*.js; do node --check "$f" || exit 1; done`
+E95.1 agrega dos herramientas SQL de mantenimiento de datos; no requiere publicar JavaScript/CSS/HTML nuevos.
 
-La documentación técnica detallada sigue también disponible en `docs/` y `sql/README.md`. No ejecutar migraciones SQL sin leer sus precondiciones.
+1. Después de haber instalado E95 y confirmado SQL54, ejecutá `sql/55-backfill-existing-extended-nutrients-e95-1.sql` una sola vez en Supabase SQL Editor. La operación es transaccional e idempotente. Completa `fiber_g` desde el `fiber_per_100g` ya guardado; propaga cualquier otro nutriente que ya exista en `extended_nutrients` mediante `catalog_id` / `user_food_id` exactos; enriquece ingredientes de recetas y del plan semanal; y calcula valores de receta únicamente cuando todos los ingredientes tienen el dato y un peso fiable.
+2. SQL55 trabaja sobre filas de todas las cuentas, pero los alimentos propios y los ingredientes de usuario se enlazan siempre con el mismo `user_id`. No copia datos entre cuentas. No modifica macros tradicionales, cantidades, unidades, metas, inventario ni el historial de consumo ya cerrado.
+3. Después, copiá el User UID de una cuenta en `sql/56-export-meal-foods-missing-nutrients-e95-1.sql` y ejecutá la consulta. Es de solo lectura y devuelve los alimentos de comidas, planificación semanal, recetas e historial que todavía tienen nutrientes ampliados faltantes. Repetila por separado para cada cuenta que quieras revisar.
+4. Exportá el resultado de SQL56 a CSV y compartilo para identificar qué alimentos concretos pueden completarse desde una fuente fiable. No se deben rellenar valores ausentes con estimaciones por similitud de nombre.
+
+SQL55 no modifica `nutrition_consumption_history`: los snapshots históricos permanecen intactos. SQL56 los incluye solo en el informe de revisión. Esta separación evita cambiar retroactivamente la información guardada de consumos anteriores.
+
+No es necesario subir un nuevo frontend a GitHub para ejecutar este enriquecimiento. Guardá los dos SQL en el repositorio si querés mantener la documentación del proyecto junto al código.
+
+## E95.1 — Enriquecimiento de datos ya cargados
+
+E95.1 no requiere publicar nuevos archivos de frontend. Ejecutá `sql/55-backfill-existing-extended-nutrients-e95-1.sql` después de E95/SQL54 para copiar la fibra ya existente y los nutrientes adicionales previamente almacenados en las fichas enlazadas por IDs exactos. El backfill es transaccional, idempotente y mantiene el aislamiento por `user_id`. Enriquece comidas, alimentos personales, recetas y snapshots de planificación semanal; calcula valores de receta únicamente cuando todos los ingredientes tienen datos completos y pesos fiables.
+
+Después ejecutá `sql/56-export-meal-foods-missing-nutrients-e95-1.sql` sustituyendo el UUID de ejemplo por el UID de una cuenta. La consulta es solo lectura y permite exportar los alimentos que aún carecen de nutrientes ampliados, incluyendo snapshots históricos sin modificarlos. Los CSV locales de catálogo aportan macros y fibra, pero no todos los seis nutrientes adicionales. No se rellenan datos ausentes por similitud o estimación. Instrucciones: `INSTALACION_E95_1_DATOS.txt`.

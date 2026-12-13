@@ -1,0 +1,22 @@
+AGENDAFICH E95.2.1 — INFORME DE VALIDACIÓN
+
+CAMBIO REVISADO
+- Botón «Configurar nutrición integral» declarado estáticamente en index.html.
+- Módulo E95 enlaza el evento una sola vez y conserva compatibilidad si el botón falta.
+- Integración con los organizadores E13/E15 de «Más herramientas» y «Otras herramientas».
+- Renovación de cache-busting en CSS/JS y service worker.
+
+RESULTADOS
+- Suite Node completa: 547/547 pruebas aprobadas, 0 fallos.
+- Prueba específica Nutrición integral: 16/16 aprobadas.
+- Sintaxis JavaScript: 107/107 archivos aprobados por node --check.
+- Sintaxis service worker: aprobada por node --check.
+- Comparación de la actualización incremental contra E87.11: sin archivos de aplicación omitidos y sin archivos eliminados.
+
+ALCANCE
+Se modificaron deliberadamente index.html, sw.js, js/107-nutrition-integral-e95.js y dos pruebas Node relacionadas con la integración y la invalidación de caché. La comparación total desde E87.11 se documenta en E95.2.1-ARCHIVOS-MODIFICADOS-AGREGADOS.csv.
+
+LIMITACIONES
+- No se ejecutaron operaciones contra Supabase: esta corrección no requiere migraciones ni cambios de datos.
+- No se validó el sitio publicado de GitHub Pages desde este entorno. La confirmación final de despliegue se realiza al subir el parche y abrir la página publicada.
+- La prueba automatizada valida los contratos HTML/JS y la agrupación E13/E15; no sustituye la comprobación en el navegador real del usuario.

@@ -1,0 +1,24 @@
+record_type,record_id_or_match,scope,name,fiber_g_per_100g,sugars_g_per_100g,saturated_fat_g_per_100g,sodium_mg_per_100g,calcium_mg_per_100g,iron_mg_per_100g,potassium_mg_per_100g,quality_note,nutrition_quality_status
+food_catalog,289,Catálogo compartido,Aceite de girasol,0,0,10.3,0,0,0,0,Genérico; perfil aproximado de aceite de girasol,manual_unverified
+food_catalog,4,Catálogo compartido,Arroz blanco crudo,1.3,0.12,0.18,5,28,0.8,115,Arroz blanco seco; referencia genérica,manual_unverified
+food_catalog,360,Catálogo compartido,Atún en aceite escurrido,0,0,1.3,,13,1.3,207,Sodio omitido por variación de marca/proceso,manual_unverified
+food_catalog,593,Catálogo compartido,Carne de pollo desmenuzada,0,0,1.0,,15,0.9,256,Sodio omitido por posible sal añadida,manual_unverified
+food_catalog,419,Catálogo compartido,Carne picada vacuna 20% grasa,0,0,7.7,66,18,1.9,270,Carne vacuna cruda aproximada al 20% grasa,manual_unverified
+food_catalog,13,Catálogo compartido,Carne vacuna magra cruda,0,0,2.0,55,12,2.4,330,Corte magro genérico,manual_unverified
+food_catalog,326,Catálogo compartido,Dulce de leche,0,55.6,4.5,,190,0.1,280,Valores aproximados; sodio varía por receta/marca,manual_unverified
+food_catalog,255,Catálogo compartido,Huevo entero cocido,0,1.1,3.3,124,50,1.2,126,Huevo entero cocido genérico,manual_unverified
+food_catalog,626,Catálogo compartido,Leche 2% grasa,0,5.1,1.2,47,120,0.03,150,Leche parcialmente descremada genérica,manual_unverified
+food_catalog,803,Catálogo compartido,Lenteja verde seca,10.7,2.0,0.15,6,35,6.5,677,Lenteja seca genérica,manual_unverified
+food_catalog,1,Catálogo compartido,Maní,8.5,4.7,6.8,18,92,4.6,705,Maní sin agregado de sal,manual_unverified
+food_catalog,38,Catálogo compartido,Pan blanco,2.7,5.0,0.7,490,144,3.6,126,Pan blanco genérico; sodio y fortificación pueden variar,manual_unverified
+food_catalog,30,Catálogo compartido,Papa,2.2,0.82,0.03,6,12,0.81,425,Papa cruda genérica,manual_unverified
+food_catalog,75,Catálogo compartido,Pechuga de pollo cruda,0,0,0.6,45,5,0.37,334,Pechuga cruda sin piel,manual_unverified
+food_catalog,335,Catálogo compartido,Salsa de tomate casera,1.5,4.5,0.2,,15,0.5,331,Sodio omitido: depende de la sal añadida,manual_unverified
+food_catalog,40,Catálogo compartido,Yogur natural,0,4.7,2.1,46,121,0.05,155,Yogur natural genérico; varía por fermentación/marca,manual_unverified
+food_catalog,2,Catálogo compartido,Zanahoria,2.8,4.7,0.03,69,33,0.3,320,Zanahoria cruda genérica,manual_unverified
+user_foods,7dabaf12-6b66-468a-a79d-d556267b2c66,Solo cuenta exportada,Avena instantánea,9.7,1.0,1.2,6,52,4.2,362,Coincide en macros con la ficha genérica de avena instantánea; fibra corregida a 9.7 g,manual_unverified
+user_foods,c685a9a5-c60e-467a-9d1e-c30be01e2560,Solo cuenta exportada,Banana,2.6,12.2,0.11,1,5,0.26,358,Banana genérica; fibra corregida a 2.6 g,manual_unverified
+user_foods,f78daf7a-3280-468a-9e85-e2a86529847c,Solo cuenta exportada,Banana,2.6,12.2,0.11,1,5,0.26,358,Banana genérica; fibra corregida a 2.6 g,manual_unverified
+user_foods,58972b5a-6c29-421d-8b68-e38b50519c59,Solo cuenta exportada,Papa,2.2,0.82,0.03,6,12,0.81,425,Papa genérica; fibra mantenida en 2.2 g,manual_unverified
+new_food_catalog,new,Alta si falta,Champiñones cocidos,2.2,2.5,0.1,5,3,0.5,356,"Preparación cocida genérica; valores aproximados, no marca",manual_unverified
+food_catalog_name_macro_match,by exact name + macro match,Catálogo compartido,Avena cocida con agua,1.7,0.3,0.2,4,9,0.9,70,"Solo actualiza ficha genérica si coinciden nombre, kcal, proteínas, carbohidratos, grasas y fibra de SQL56; la instantánea histórica no cambia.",manual_unverified

@@ -1,0 +1,31 @@
+AGENDAFICH E95.2 — CAMBIOS
+Fecha: 12/12/2026
+Base: E95.1 + exportación SQL56 de una cuenta.
+
+1. DATOS NUTRICIONALES COMPLETADOS
+- 17 fichas genéricas de food_catalog enriquecidas con nutrientes adicionales.
+- Los datos se agregan por ID + nombre exactos de la exportación SQL56.
+- 4 fichas de user_foods enriquecidas solo para el UUID de cuenta incluido en el CSV:
+  Avena instantánea, dos fichas de Banana y Papa.
+- Se corrigió la fibra que figuraba como 0 en las fichas personales de Avena instantánea y Banana, usando la coincidencia exacta de macros con las fichas genéricas del catálogo.
+- Se propagaron los valores a nutrition_meal_items por catalog_id exacto o por user_food_id + user_id exactos.
+- Se enriqueció la ficha genérica de Avena cocida con agua solo si existe una coincidencia exacta de nombre y sus cinco datos nutricionales.
+
+2. CATÁLOGO
+- Se incorpora Champiñones cocidos si todavía no existe.
+- Se agrega el alias "linaza" a Semillas de lino.
+- Se agrega "fideos integrales cocidos" como alias de Pasta integral cocida.
+- El catálogo anterior ya contiene la mayoría de alimentos comunes consultados; no se duplican Banana, Palta, arroz, pan integral, legumbres, pollo, pescados, lácteos, chía ni lino.
+
+3. PENDIENTES DE FORMA INTENCIONAL
+- Queso cremoso: composición variable según tipo y marca.
+- Tallarín N°5 Lucchetti (código 7790070336118): requiere información de la etiqueta o ficha fiable de ese producto.
+- Sodio de atún en aceite, pollo desmenuzado, dulce de leche y salsa casera: se deja sin dato cuando la cantidad de sal/marca/receta altera significativamente el valor.
+- Cuatro snapshots de consumo histórico se conservan intactos. La actualización no reescribe datos pasados.
+- No se completan filas por coincidencia aproximada de nombre.
+
+4. CALIDAD
+- Los nuevos valores genéricos se marcan "manual_unverified" y con etiqueta de origen:
+  "Referencia genérica aproximada E95.2".
+- No se presentan como valores de etiqueta ni como datos certificados.
+- Los nutrientes ausentes siguen apareciendo como "Sin dato".

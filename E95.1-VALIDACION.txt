@@ -1,0 +1,42 @@
+AGENDAFICH E95.1 — INFORME DE VALIDACIÓN
+Fecha: 12/12/2026
+Base: E95 (el usuario confirmó SQL54 y probó la función opcional).
+Alcance: enriquecimiento seguro de datos nutricionales ya existentes; sin cambios de frontend.
+
+1. CONTENIDO
+- SQL55: backfill transaccional e idempotente de nutrientes adicionales disponibles.
+- Fibra: reutiliza fiber_per_100g existente cuando extended_nutrients.fiber_g está ausente o es JSON null.
+- Alimentos personales: herencia desde food_catalog solo mediante catalog_id exacto; conserva los valores no nulos propios.
+- Comidas: propaga nutrientes mediante catalog_id/user_food_id exactos y misma cuenta para alimentos personales.
+- Recetas: enriquece ingredientes y calcula nutrientes por 100 g solo con cobertura completa y pesos fiables; prefiere peso final medido.
+- Plan semanal: enriquece ingredientes_snapshot sin alterar cantidades ni macros.
+- SQL56: exportación de solo lectura, acotada a un User UID, para identificar nutrientes faltantes en comidas, historial, plan semanal y recetas.
+- nutrition_consumption_history no se modifica; preserva los snapshots históricos originales.
+
+2. PRUEBAS LOCALES
+- Suite Node completa: 538/538 aprobadas; 0 fallos.
+- Pruebas específicas E95.1: 11/11 aprobadas.
+- Sintaxis JavaScript: 107/107 correcta.
+- Sintaxis service worker sw.js: correcta.
+- Controles estáticos SQL heredados: 15/15 aprobados.
+- Manifiesto heredado E95-PROTEGIDOS.sha256: 284/284 archivos verificados sin cambios.
+- Los módulos HTML/CSS/JS y el controlador compartido no fueron modificados en E95.1.
+
+3. BASE DE DATOS — ACCIÓN PENDIENTE DEL USUARIO
+- SQL55 es un backfill que escribe datos, pero no agrega tablas ni cambia permisos/RLS.
+- SQL56 es una consulta de solo lectura que necesita el UID de una cuenta.
+- No se ejecutó SQL55 ni SQL56 contra el proyecto Supabase real del usuario.
+- El CSV entregado por el usuario para SQL54 tiene 11 filas de postcheck de columnas/default/RLS; no contiene alimentos ni nutrientes.
+- Para comprobar los cambios reales, ejecutar SQL55, revisar rows_updated y luego ejecutar SQL56 por cuenta y exportar el CSV.
+
+4. LIMITACIONES
+- Las fuentes CSV del catálogo local contienen macros y fibra; no contienen los seis nutrientes adicionales restantes para todos los alimentos.
+- Solo se propagan nutrientes adicionales que ya existen en extended_nutrients y la fibra ya registrada.
+- No se rellenan valores faltantes por similitud de nombre ni mediante estimaciones.
+- Los datos históricos de consumo no se reescriben; SQL56 los informa para una revisión posterior.
+- Las pruebas son estáticas/automatizadas locales. No sustituyen ejecutar las sentencias en Supabase.
+
+5. ALCANCE PROTEGIDO
+- E95.1 no modifica index.html, estilos, módulos JS ni service worker.
+- No modifica Entrenamiento, Agenda, Calendario, autenticación ni el controlador compartido.
+- No modifica calorías/macros tradicionales, cantidades, unidades, objetivos, inventario ni políticas RLS.

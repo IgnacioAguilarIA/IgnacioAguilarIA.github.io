@@ -171,6 +171,8 @@
       carbs:hasNumericValue(row.carbs_per_100g)?Number(row.carbs_per_100g):0,
       fat:hasNumericValue(row.fat_per_100g)?Number(row.fat_per_100g):0,
       fiber:hasNumericValue(row.fiber_per_100g)?Number(row.fiber_per_100g):0,
+      fiber_per_100g:hasNumericValue(row.fiber_per_100g)?Number(row.fiber_per_100g):null,
+      extendedNutrients:{...(row.extended_nutrients&&typeof row.extended_nutrients==='object'?row.extended_nutrients:{}),fiber_g:hasNumericValue(row.fiber_per_100g)?Number(row.fiber_per_100g):(row.extended_nutrients?.fiber_g??null)},
       ingredients:text(row.ingredients),
       categories:text(row.category||row.categories),
       labels:text(row.labels),
@@ -210,6 +212,8 @@
       carbs:hasNumericValue(row.carbs_per_100g)?Number(row.carbs_per_100g):0,
       fat:hasNumericValue(row.fat_per_100g)?Number(row.fat_per_100g):0,
       fiber:hasNumericValue(row.fiber_per_100g)?Number(row.fiber_per_100g):0,
+      fiber_per_100g:hasNumericValue(row.fiber_per_100g)?Number(row.fiber_per_100g):null,
+      extendedNutrients:{...(row.extended_nutrients&&typeof row.extended_nutrients==='object'?row.extended_nutrients:{}),fiber_g:hasNumericValue(row.fiber_per_100g)?Number(row.fiber_per_100g):(row.extended_nutrients?.fiber_g??null)},
       ingredients:text(row.ingredients),
       categories:text(row.categories),
       labels:text(row.labels),
@@ -242,10 +246,10 @@
         const c=await ensureSupabase();
         const [catalogRes,userRes]=await Promise.all([
           c.from('food_catalog')
-            .select('id,name,brand,category,aliases,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,source,source_url,data_source_label,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,locale,is_generic,active')
+            .select('id,name,brand,category,aliases,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,source,source_url,data_source_label,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,locale,is_generic,active')
             .eq('active',true).limit(CONFIG.maxIndexCatalog),
           c.from('user_foods')
-            .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
+            .select('id,user_id,catalog_id,source,external_id,fingerprint,name,brand,quantity_label,serving_size,serving_quantity,unit,preparation_state,density_g_per_ml,grams_per_unit,grams_per_portion,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,fiber_per_100g,extended_nutrients,ingredients,categories,labels,image_url,is_generic,data_source_label,data_source_url,nutrition_quality_status,nutrition_missing_fields,nutrition_verified_at,updated_at')
             .eq('user_id',uid).order('updated_at',{ascending:false}).limit(CONFIG.maxIndexUser)
         ]);
 

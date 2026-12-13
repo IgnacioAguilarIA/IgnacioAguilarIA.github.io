@@ -1,0 +1,51 @@
+AGENDAFICH E95.1 — COMPLETAR NUTRIENTES DE ALIMENTOS Y COMIDAS EXISTENTES
+
+BASE
+E95 publicada y SQL54 confirmado por el usuario.
+El CSV adjunto de SQL54 confirma estructura y RLS, pero no contiene filas de alimentos ni valores nutricionales.
+
+OBJETIVO
+Copiar datos nutricionales adicionales que ya existen en el catálogo o en alimentos guardados hacia comidas, recetas y planes existentes, sin inventar valores.
+
+PASO 1 — RESPALDO RECOMENDADO
+Antes de ejecutar el backfill, exportá o respaldá las tablas food_catalog, user_foods, nutrition_meal_items, nutrition_recipes y nutrition_weekly_plan_items desde Supabase. SQL55 es transaccional, pero un respaldo previo sigue siendo recomendable.
+
+PASO 2 — ENRIQUECER DATOS EXISTENTES
+1. Abrí Supabase → SQL Editor.
+2. Abrí sql/55-backfill-existing-extended-nutrients-e95-1.sql.
+3. Ejecutá el script completo una vez.
+4. Revisá la tabla de resultados component / rows_updated. Si falla un precheck, no fuerces la ejecución: compartí el error para revisar el esquema.
+
+SQL55:
+- Copia fiber_per_100g a extended_nutrients.fiber_g cuando existe y la clave está ausente o es JSON null.
+- Copia nutrientes ya disponibles de food_catalog a user_foods por catalog_id exacto.
+- Copia nutrientes a nutrition_meal_items por catalog_id/user_food_id exactos; los alimentos personales siempre se enlazan con el mismo user_id.
+- Enriquece los ingredientes de recetas y snapshots del plan semanal por IDs exactos.
+- Calcula valores por 100 g de receta solo si todos sus ingredientes tienen un peso fiable y el nutriente está informado por todos. Usa el peso final medido cuando existe.
+- No hace búsquedas aproximadas por nombres.
+- No cambia calorías, proteínas, carbohidratos, grasas, cantidades, unidades, objetivos, inventario ni políticas RLS.
+- No modifica nutrition_consumption_history; los consumos históricos quedan como fueron registrados.
+- Es transaccional e idempotente. Puede repetirse sin duplicar datos ni sobrescribir valores no nulos existentes.
+- Trabaja sobre las filas de todas las cuentas, pero cada relación de user_foods se limita al mismo user_id. El catálogo compartido permanece común.
+
+PASO 3 — IDENTIFICAR QUÉ ALIMENTOS SIGUEN INCOMPLETOS
+1. En Supabase → Authentication → Users, copiá el User UID de una cuenta.
+2. Abrí sql/56-export-meal-foods-missing-nutrients-e95-1.sql.
+3. Reemplazá el UUID ficticio que aparece en selected_user por ese UID.
+4. Ejecutá la consulta y exportá el resultado como CSV.
+5. Repetí el paso por cada cuenta que quieras revisar, usando su propio UID.
+6. Compartí los CSV para identificar qué registros pueden completarse con una fuente fiable.
+
+SQL56 es de solo lectura. Incluye alimentos usados en comidas guardadas, snapshots históricos (solo informe), planificación semanal e ingredientes/resúmenes de recetas. No cambia datos.
+
+QUÉ ESPERAR
+- El catálogo SQL local contiene muchos alimentos con macros y fibra, pero no trae azúcares, grasas saturadas, sodio, calcio, hierro ni potasio para todos. SQL55 puede completar la fibra existente y propagar datos ampliados presentes en registros E95 ya vinculados.
+- Los productos importados desde fuentes externas pueden aportar más nutrientes si esos valores ya se guardaron en extended_nutrients.
+- Los nutrientes sin fuente siguen como «Sin dato». No se derivan minerales, sodio, azúcares o grasas saturadas a partir de calorías o macros.
+- El historial anterior a E95 se conserva sin cambios. SQL56 permite revisar qué snapshots históricos siguen incompletos; no se reescriben automáticamente.
+
+PUBLICACIÓN
+No se necesitan cambios de HTML, CSS o JavaScript ni subir archivos nuevos a GitHub para ejecutar este backfill. Los paneles E95 existentes leerán los valores presentes en los registros cuando se actualicen desde Supabase. Los archivos SQL y esta documentación pueden guardarse en el repositorio como documentación del proyecto.
+
+IMPORTANTE
+No ejecutar SQL55/56 desde GitHub Pages. Se ejecutan manualmente en Supabase SQL Editor. No ejecutar SQL56 sin reemplazar el UID de ejemplo.

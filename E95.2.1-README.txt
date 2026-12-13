@@ -1,0 +1,10 @@
+AGENDAFICH E95.2.1
+
+Versión basada en E95.2 con una corrección en la exposición del acceso a Nutrición integral.
+
+Ubicación del acceso:
+Alimentación → Más herramientas → Otras herramientas → Configurar nutrición integral.
+
+La preferencia continúa desactivada por defecto y es individual por cuenta. No se requieren nuevas migraciones SQL.
+
+Para GitHub Pages, aplicar el parche incremental E87.11 → E95.2.1 conservando todas las rutas.

@@ -1,0 +1,57 @@
+AGENDAFICH E95.2 — INFORME DE VALIDACIÓN
+Fecha: 12/12/2026
+Base: E95.1 + exportación SQL56 del usuario.
+Alcance: enriquecimiento conservador de datos nutricionales y pequeñas mejoras de búsqueda del catálogo. Sin cambios de frontend.
+
+1. RESULTADO DEL CSV
+- 29 filas recibidas:
+  - 18 food_catalog.
+  - 4 user_foods.
+  - 3 snapshots de nutrition_meal_items con producto de marca.
+  - 4 snapshots históricos de consumo.
+- 17 fichas genéricas de food_catalog se pueden enriquecer con perfiles de referencia aproximados.
+- Queso cremoso se deja sin completar por variabilidad de producto/composición.
+- 4 fichas de user_foods se actualizan solo para el UUID de cuenta exportado.
+- Los 3 snapshots Lucchetti quedan pendientes de una etiqueta/ficha exacta del producto.
+- Los 4 snapshots históricos de consumo se preservan sin modificación.
+
+2. CAMBIOS PREPARADOS
+- SQL57: transaccional e idempotente; exige coincidencia exacta de IDs y nombres.
+- Enriquecimiento de 17 fichas genéricas del catálogo, con nutrientes disponibles por 100 g.
+- Enriquecimiento de 4 alimentos personales para una sola cuenta.
+- Corrección de fibra en Avena instantánea (9.7 g/100 g) y Banana (2.6 g/100 g) cuando la ficha personal coincidía con los macros del catálogo.
+- Propagación a nutrition_meal_items mediante catalog_id exacto o user_food_id + user_id exactos.
+- La ficha de Avena cocida con agua se actualiza solo si coincide nombre y todos los macros/fibra con el registro del CSV.
+- Se agrega Champiñones cocidos si no existe.
+- Se agregan alias "linaza" y "fideos integrales cocidos" a fichas ya existentes.
+- SQL58 ofrece postcheck de solo lectura.
+
+3. CALIDAD Y LIMITACIONES
+- Los valores nuevos son referencias genéricas aproximadas, no etiquetas comerciales verificadas.
+- Se marcan nutrition_quality_status = manual_unverified y data_source_label = "Referencia genérica aproximada E95.2".
+- Valores afectados por receta, marca o sal añadida quedan sin dato cuando no es defendible estimarlos.
+- El queso cremoso no se completa.
+- Los fideos Lucchetti no se completan por falta de datos exactos del producto.
+- nutrition_consumption_history no se modifica.
+- El CSV no contiene los datos de la etiqueta del producto Lucchetti ni de otros productos específicos.
+
+4. PRUEBAS LOCALES
+- Suite Node completa: 547/547 aprobadas; 0 fallos.
+- Prueba específica E95.2: 8/8 aprobadas.
+- Sintaxis JavaScript: 107/107 módulos correcta.
+- Sintaxis service worker sw.js: correcta.
+- Controles estáticos SQL heredados: 16/16 aprobados.
+- Manifiesto heredado E95.1-PROTEGIDOS.sha256: 292/292 archivos verificados sin cambios.
+- No se modificaron HTML, CSS, JavaScript ni service worker.
+- No se alteraron los módulos de Entrenamiento, Agenda, Calendario, autenticación ni controlador compartido.
+
+5. SUPABASE — ACCIÓN PENDIENTE
+- SQL57 y SQL58 no se ejecutaron en la instancia real del usuario.
+- SQL57 actualiza datos de catálogo genérico compartido y cuatro fichas personales acotadas por UUID + user_id.
+- Ejecutar SQL57 una vez en Supabase y revisar su resumen de filas.
+- Ejecutar SQL58 y comprobar los controles PASS/REVIEW.
+- Luego volver a ejecutar SQL56 si se desea una nueva exportación de pendientes.
+- No se requiere migración de esquema ni cambios en GitHub para que el catálogo de Supabase refleje los datos.
+
+6. INTEGRIDAD
+- La integridad completa y los hashes protegidos se registran en E95.2-INTEGRIDAD.sha256 y E95.2-PROTEGIDOS.sha256.
