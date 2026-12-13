@@ -1,0 +1,29 @@
+AGENDAFICH — PARCHE ACUMULADO E87.11 → E95.2
+
+Este ZIP contiene únicamente archivos nuevos o modificados desde la base E87.11 hasta E95.2, más la consulta SQL59 de auditoría final preparada después de E95.2.
+
+RESUMEN
+- Archivos nuevos: 52
+- Archivos actualizados: 24
+- Total de archivos de proyecto en el parche: 76
+- Archivos eliminados: 0
+- SQL59 incluida: sql/59-final-audit-e95-2.sql
+
+CÓMO APLICARLO
+1. Hacé una copia de seguridad del repositorio actual.
+2. Extraé el ZIP.
+3. Si tu repositorio todavía parte de E87.11, subí el contenido conservando las rutas relativas: index.html en la raíz, junto con css/, js/, sql/, tests/, data/ y los archivos de documentación.
+4. Reemplazá los archivos existentes cuando corresponda y agregá los nuevos.
+5. No hay archivos que deban eliminarse.
+
+IMPORTANTE SOBRE TU REPOSITORIO ACTUAL
+Si ya publicaste E95.2 y confirmaste que funciona, NO necesitás volver a aplicar este parche acumulado. Guardalo como archivo histórico/backup de todas las modificaciones realizadas desde E87.11.
+
+SUPABASE
+- El parche incluye los SQL de las etapas E94, E95, E95.1 y E95.2 que forman parte del proyecto.
+- SQL59 es una consulta de solo lectura. Su resultado todavía no fue recibido/verificado.
+- SQL59 contiene los identificadores exactos de la cuenta y registros usados en la exportación SQL56 de esta cuenta. No lo reutilices para otra cuenta sin adaptar los identificadores.
+- No ejecutes nuevamente migraciones ya instaladas. Las instrucciones de cada etapa están en los archivos INSTALACION_* y en sql/README.md.
+
+PROTECCIÓN
+El parche fue construido por comparación binaria de los archivos de la base E87.11 y del proyecto completo E95.2. No contiene archivos eliminados. Los módulos de Entrenamiento y el controlador compartido no aparecen como cambios de esta entrega acumulada.

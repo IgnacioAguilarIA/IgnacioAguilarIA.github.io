@@ -1,0 +1,30 @@
+AGENDAFICH E95.2 — INSTRUCCIONES DE APLICACIÓN
+
+IMPORTANTE
+Esta entrega contiene una actualización de DATOS y dos scripts SQL. No hace falta subir HTML, CSS ni JavaScript a GitHub para que los cambios de datos estén disponibles en el catálogo de Supabase.
+
+ORDEN
+1. Conservá/exportá un respaldo de food_catalog, user_foods y nutrition_meal_items.
+2. Confirmá que E95/SQL53 está instalado y que SQL54 fue PASS.
+3. SQL55 y SQL56 ya se ejecutaron para generar el CSV que sirvió de base a esta actualización.
+4. Abrí sql/57-curated-food-enrichment-e95-2.sql y revisá sus valores genéricos aproximados y los UUID de user_foods. El script comprueba cada ID y nombre antes de modificar; si algo no coincide, hace RAISE EXCEPTION dentro de una transacción y no debe completar cambios parciales.
+5. Ejecutá SQL57 una sola vez en Supabase SQL Editor. Es idempotente y también se puede volver a ejecutar, pero revisá su resumen de filas.
+6. Ejecutá sql/58-curated-food-enrichment-postcheck-e95-2.sql. Revisá que las comprobaciones indiquen PASS. Los recuentos esperados son:
+   - 18 fichas de food_catalog encontradas;
+   - 17 fichas genéricas enriquecidas (Queso cremoso queda pendiente);
+   - 4 user_foods de la cuenta exportada;
+   - 1 ficha de Champiñones cocidos disponible;
+   - 4 snapshots históricos conservados.
+7. Volvé a ejecutar SQL56 si querés exportar los alimentos que todavía necesitan datos. Es normal que sigan apareciendo Queso cremoso, los fideos Lucchetti y los snapshots históricos.
+
+ALCANCE Y PRECAUCIONES
+- Todos los valores añadidos son referencias genéricas aproximadas por 100 g, no sustituyen la etiqueta de una marca ni la receta exacta.
+- La base marca estos registros como manual_unverified. No los marques como user_verified salvo que revises la etiqueta real.
+- La actualización de user_foods está limitada al user_id de la exportación SQL56. No modifica alimentos personales de otras cuentas.
+- Los registros de food_catalog son compartidos porque son alimentos genéricos del catálogo.
+- Los snapshots de nutrition_consumption_history no se modifican.
+- No se alteran calorías, proteínas, carbohidratos, grasas, cantidades, objetivos, inventario, recetas, ni archivos de Entrenamiento.
+- No se requiere ejecutar ninguna migración nueva de esquema.
+
+GITHUB
+No es necesario subir ningún archivo nuevo a GitHub para aplicar los datos. Guardá el ZIP incremental en tu copia del proyecto para conservar SQL57, SQL58, el CSV de auditoría y las pruebas de esta etapa.

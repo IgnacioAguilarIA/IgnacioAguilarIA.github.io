@@ -1,0 +1,38 @@
+AGENDAFICH E95 — INVENTARIO DE CAMBIOS RESPECTO DE E94.1
+
+NUEVOS ARCHIVOS
+- css/171-nutrition-integral-e95.css
+- js/107-nutrition-integral-e95.js
+- sql/53-nutrition-integral-preferences-and-data-e95.sql
+- sql/54-nutrition-integral-postcheck-e95.sql
+- tests/nutrition-integral-opt-in-e95.test.cjs
+- E95-PROTEGIDOS.sha256
+- E95-VALIDACION.txt
+- E95-INTEGRIDAD.sha256
+- INSTALACION_E95_GITHUB.txt
+
+ARCHIVOS ACTUALIZADOS
+- README.md
+- index.html
+- sw.js
+- js/47-nutrition-food-catalog.js
+- js/48-openfoodfacts-adapter.js
+- js/49-nutrition-persistence.js
+- js/50-nutrition-food-autocomplete.js
+- js/58-nutrition-advanced.js
+- js/59-nutrition-routine-tools.js
+- js/63-nutrition-week-plan-editor.js
+- js/105-nutrition-actual-consumption-e92.js
+- js/106-nutrition-additional-consumption-e93.js
+- sql/README.md
+- tests/design-components-e74.test.cjs
+- tests/design-tokens-e73.test.cjs
+- tests/layout-navigation-e75.test.cjs
+- tests/nutrition-meal-entry-assistant-e83.test.cjs
+- tests/nutrition-quick-access-stage1-e87.test.cjs
+- tests/nutrition-recipe-save-idempotency-e88.test.cjs
+- tests/nutrition-substitution-pantry-e94.test.cjs
+
+TOTAL RESPECTO DE E94.1: 29 archivos nuevos o modificados; no se eliminaron archivos.
+
+Los cambios de código de aplicación se limitan a la sección de Alimentación, sus recursos y la clave de caché. Los tests históricos actualizados reflejan los módulos nutricionales que ahora admiten nutrientes extendidos.

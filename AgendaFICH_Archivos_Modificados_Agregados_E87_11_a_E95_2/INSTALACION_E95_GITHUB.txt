@@ -1,0 +1,22 @@
+AgendaFICH E95 — pasos para actualizar GitHub
+
+ORDEN RECOMENDADO
+1) Abrí Supabase → SQL Editor.
+2) Confirmá que las migraciones 01, 06 y 07 de Alimentación estén instaladas.
+3) Ejecutá UNA VEZ sql/53-nutrition-integral-preferences-and-data-e95.sql.
+4) Ejecutá sql/54-nutrition-integral-postcheck-e95.sql. Todos los controles deben decir PASS.
+5) Extraé AgendaFICH_Actualizacion_E94_1_a_E95.zip.
+6) Subí los archivos extraídos al mismo nivel de index.html en tu repositorio GitHub. Conservá las rutas css/, js/, sql/ y tests/.
+7) Reemplazá los archivos existentes cuando GitHub lo indique y agregá los nuevos. No elimines carpetas o archivos que no estén en el parche.
+8) Publicá los cambios y recargá la página con Ctrl + Shift + R.
+
+CÓMO ACTIVAR LA HERRAMIENTA
+Alimentación → Más herramientas → Otras herramientas → Configurar nutrición integral.
+La opción empieza desactivada y oculta por cuenta. Cada usuario puede activarla o volver a ocultarla; la elección se guarda en su fila de nutrition_preferences.
+
+NOTAS
+- SQL53 es una migración aditiva; SQL54 es un postcheck de solo lectura.
+- No se crean tablas ni se modifican políticas RLS existentes.
+- No se ejecutó esta migración en tu proyecto Supabase; tenés que correrla en tu cuenta.
+- No se modificaron archivos de Entrenamiento ni el controlador compartido.
+- Si SQL54 muestra algún FAIL, no continúes con la publicación hasta revisar el resultado.

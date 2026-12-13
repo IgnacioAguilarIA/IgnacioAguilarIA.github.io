@@ -1,0 +1,55 @@
+AGENDAFICH E94 — INFORME DE VALIDACIÓN
+Fecha de preparación: 12-12-2026
+Base: AgendaFICH E93 (proyecto completo)
+Alcance: Alimentación — sustituciones orientativas e integración de consumo real con Despensa.
+
+1. PRUEBAS AUTOMATIZADAS
+- Suite Node completa: 508/508 aprobadas; 0 fallos.
+- Comprobación de sintaxis: 106/106 módulos JavaScript aprobados.
+- Service worker (sw.js): sintaxis aprobada.
+- Auditoría estática SQL heredada (test_e87_3_sql_static.py): 15/15 comprobaciones aprobadas.
+- Pruebas específicas E94: 10 pruebas de sustitución, datos nutricionales incompletos, sincronización offline, preservación del plan, reversión de inventario, idempotencia, coincidencias conservadoras, RLS y nueva pestaña de Despensa.
+- Prueba de seguridad adicional: si Supabase no reconoce la RPC de reversión, la aplicación conserva el historial y no realiza un borrado que pudiera dejar el stock descontado.
+
+2. INTEGRIDAD Y ALCANCE
+- Archivos del manifiesto E93-PROTEGIDOS que permanecen idénticos: 277/277.
+- Archivos de la nueva línea base E94-PROTEGIDOS: 281/281.
+- La comprobación incluye los archivos protegidos de Entrenamiento, estilos compartidos y demás módulos congelados que no forman parte del alcance E94.
+- No se modificaron archivos de Entrenamiento, el controlador global, autenticación, Agenda ni Calendario.
+- Módulos nutricionales modificados: js/49, js/54, js/66, js/105 y js/106; además de index.html y sw.js. Se agregó css/170.
+- Se agregaron dos archivos SQL: migración 51 y postcheck 52.
+
+3. COMPORTAMIENTO INCORPORADO
+- La sustitución propone una cantidad calculada para igualar únicamente el nutriente elegido (calorías, proteínas, carbohidratos o grasas); no inventa equivalencias con datos ausentes o cero.
+- El alimento sustituto y su información se guardan solo en el historial del consumo real; el plan semanal original permanece intacto.
+- El descuento de Despensa usa coincidencias conservadoras por nombre, marca y preparación; solo convierte g/kg, utiliza lotes próximos a vencer y no permite stock negativo.
+- Si el consumo se edita o elimina, las asignaciones anteriores se revierten mediante una RPC transaccional antes de volver a aplicar o quitar el registro.
+- La vista Plan de referencia es de solo lectura para evitar doble descuento de cantidades planificadas.
+- No hay backfill automático: el inventario no se descuenta por historiales anteriores a instalar E94.
+
+4. SUPABASE — ACCIÓN MANUAL NECESARIA
+- No se ejecutó ninguna migración en el proyecto Supabase del usuario.
+- Antes de SQL51 deben existir las tablas y funciones de sql/07-nutrition-advanced.sql y sql/23-nutrition-pantry.sql.
+- Ejecutar una vez sql/51-nutrition-pantry-actual-consumption-e94.sql desde Supabase SQL Editor.
+- Luego ejecutar sql/52-nutrition-pantry-actual-consumption-postcheck-e94.sql.
+- Revisar existencia de tabla y RPCs, RLS habilitado, lectura autenticada sin escritura directa y ambas RPCs SECURITY DEFINER ejecutables por authenticated.
+- SQL51 está envuelta en BEGIN/COMMIT y aborta si faltan las dependencias.
+- Si se ejecuta la migración y PostgREST aún no reconoce las RPCs, actualizar/refrescar el esquema de la API de Supabase antes de reintentar.
+
+5. LIMITACIONES Y CASOS QUE REQUIEREN PRUEBA REAL
+- Las pruebas automatizadas usan Node.js y clientes Supabase simulados; no constituyen una prueba en producción.
+- No se pudo ejecutar una prueba visual conectada a Supabase ni abrir la app local en navegador desde este entorno.
+- No se comprobó el estado real de las migraciones ni los datos de inventario del proyecto Supabase del usuario.
+- Las equivalencias son estimaciones matemáticas basadas en los nutrientes disponibles, no una recomendación dietética; los otros macros pueden variar.
+- Si nombre, marca o preparación no coinciden de forma segura, no se descuenta stock; el registro queda sin coincidencia. Si hay menos stock, queda parcial y se puede reintentar después de reponerlo.
+- Las asignaciones antiguas de la función de consumo planificado no se revierten automáticamente. La pestaña Plan de referencia deja de permitir nuevos descuentos planificados, pero cualquier movimiento anterior permanece en el historial.
+
+6. COMANDOS DE REPRODUCCIÓN
+- node --test tests/*.test.cjs
+- for f in js/*.js; do node --check "$f" || exit 1; done
+- node --check sw.js
+- python tests/test_e87_3_sql_static.py
+- sha256sum -c E94-PROTEGIDOS.sha256
+- sha256sum -c E94-INTEGRIDAD.sha256
+
+Resultado: comprobaciones locales aprobadas. La validación de Supabase en producción queda pendiente de la ejecución manual de SQL51/SQL52 y de pruebas del usuario.

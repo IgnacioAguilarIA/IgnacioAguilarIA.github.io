@@ -1,0 +1,43 @@
+AGENDAFICH E95 — INFORME DE VALIDACIÓN
+Fecha: 12/12/2026
+Base: AgendaFICH E94.1
+Alcance: Alimentación — seguimiento nutricional integral opcional
+
+1. FUNCIONALIDAD INCORPORADA
+- Nueva herramienta «Nutrición integral» disponible desde Más herramientas → Otras herramientas.
+- Desactivada y oculta por defecto.
+- Preferencia persistida por cuenta en nutrition_preferences.show_extended_nutrition.
+- Panel independiente del resumen clásico de calorías, proteínas, carbohidratos y grasas.
+- Nutrientes adicionales: fibra, azúcares, grasas saturadas, sodio, calcio, hierro y potasio.
+- Comparación planificada/consumida del día y consulta histórica de siete días.
+- Campos opcionales para alimentos personalizados; integración con catálogo, Open Food Facts, sustituciones, comidas adicionales, recetas y snapshots del historial.
+- Valores ausentes conservados como desconocidos («Sin dato»), sin convertirlos en cero.
+- Exportaciones y respaldos nutricionales ampliados.
+
+2. PRUEBAS LOCALES
+- Suite Node: 527/527 aprobadas; 0 fallos.
+- Sintaxis de módulos JavaScript: 107/107 correctos.
+- Sintaxis del service worker: correcta.
+- Controles estáticos SQL: 15/15 aprobados.
+- Manifiesto E95-PROTEGIDOS.sha256: 284/284 archivos verificados.
+- Los archivos de Entrenamiento, controlador compartido, autenticación, Agenda y Calendario no fueron modificados respecto de E94.1.
+
+3. BASE DE DATOS — ACCIÓN REQUERIDA
+- Migración aditiva: sql/53-nutrition-integral-preferences-and-data-e95.sql.
+- Verificación de solo lectura: sql/54-nutrition-integral-postcheck-e95.sql.
+- Precondiciones documentadas: migraciones previas 01, 06 y 07.
+- No se crean tablas nuevas ni se alteran políticas RLS existentes.
+- La migración no fue ejecutada en el proyecto Supabase del usuario. Debe ejecutarse SQL53 una vez y verificarse SQL54 antes de publicar los recursos E95.
+
+4. ALCANCE Y LIMITACIONES
+- La suite automatizada y los controles SQL son pruebas locales; no equivalen a una prueba de producción contra Supabase.
+- No se verificaron datos reales de Open Food Facts ni el comportamiento de la cuenta de producción.
+- El despliegue requiere una prueba manual en GitHub Pages con dos cuentas para confirmar aislamiento de preferencias y sincronización entre dispositivos.
+- Los datos históricos se conservan como snapshots; no se recalculan retroactivamente a partir de cambios posteriores del catálogo.
+
+5. ARCHIVOS Y REFERENCIAS
+- Instalación: INSTALACION_E95_GITHUB.txt
+- Migración: sql/53-nutrition-integral-preferences-and-data-e95.sql
+- Postcheck: sql/54-nutrition-integral-postcheck-e95.sql
+- Manifiesto de archivos protegidos: E95-PROTEGIDOS.sha256
+- Manifiesto integral del paquete: E95-INTEGRIDAD.sha256

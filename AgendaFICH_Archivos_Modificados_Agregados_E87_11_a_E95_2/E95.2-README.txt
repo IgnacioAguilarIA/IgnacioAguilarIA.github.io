@@ -1,0 +1,11 @@
+AGENDAFICH E95.2
+Enriquecimiento conservador del catálogo y de los alimentos identificados por SQL56.
+
+Archivos principales:
+- sql/57-curated-food-enrichment-e95-2.sql: actualización transaccional e idempotente.
+- sql/58-curated-food-enrichment-postcheck-e95-2.sql: comprobación de solo lectura.
+- data/e95_2-food-nutrient-curation.csv: detalle auditable de los valores agregados.
+- tests/nutrition-curated-data-e95-2.test.cjs: protecciones estáticas.
+
+La aplicación no requiere cambios HTML/CSS/JS para esta etapa. La actualización ocurre en Supabase.
+Leer INSTALACION_E95_2_DATOS.txt antes de ejecutar SQL57.
