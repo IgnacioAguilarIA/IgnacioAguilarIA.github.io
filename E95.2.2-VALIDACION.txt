@@ -1,0 +1,40 @@
+AGENDAFICH E95.2.2 — INFORME DE VALIDACIÓN
+
+CAMBIO
+Sincronización de los botones de consumo con la actualización periódica de las comidas desde Supabase.
+
+PRUEBAS ESPECÍFICAS NUEVAS
+8/8 aprobadas:
+- La actualización exitosa de una comida invalida la caché antigua y recupera el estado remoto del botón.
+- Una respuesta de error no invalida la caché válida.
+- Una respuesta de otra cuenta no altera la caché de la cuenta activa.
+- Una acción local pendiente conserva prioridad sobre una respuesta remota hasta confirmación.
+- Un escaneo DOM normal no cancela un refresco forzado ya programado.
+- Una lectura asíncrona antigua no puede sobrescribir una lectura remota más reciente.
+- La invalidación se limita a la cuenta y día activos.
+- El listener está conectado al evento agenda:nutrition-meals-loaded.
+
+PRUEBAS DIRIGIDAS
+58/58 aprobadas para sincronización, consumo real, presentación, integridad de cálculo, sustituciones/despensa y Nutrición integral.
+
+BATERÍA COMPLETA
+`node --test tests/*.test.cjs`: 555 pruebas; 552 aprobadas y 3 fallidas. Las mismas tres pruebas fallaban también al ejecutar la batería sobre el paquete E95.2.1 original (547 pruebas; 544 aprobadas y 3 fallidas), por lo que no son regresiones de E95.2.2:
+- E93 actualizar grupo conserva IDs existentes y elimina alimentos quitados.
+- E93 permite eliminar una comida adicional completa sin afectar comidas planificadas.
+- la eliminación falla de forma segura si Supabase no reconoce la RPC de reversión.
+
+SINTAXIS Y RECURSOS
+- 107/107 archivos JavaScript: node --check aprobado.
+- Service Worker: node --check aprobado.
+- 276 referencias CSS/JS locales en index.html; 0 referencias faltantes.
+
+INTEGRIDAD
+- 304/304 archivos del manifiesto protegido E95.2.1 se conservan como línea base, actualizando el hash de los cuatro archivos protegidos modificados intencionalmente (index.html, sw.js y dos pruebas históricas).
+- La integridad completa del paquete E95.2.2 se registra en E95.2.2-ENTREGA-INTEGRIDAD.sha256.
+- Sin archivos eliminados respecto de E95.2.1.
+
+ALCANCE
+Solo se modificó código de sincronización de Alimentación, referencias de caché, Service Worker y pruebas/documentación. No se modificaron Entrenamiento, Agenda, Calendario, autenticación, controlador principal, SQL ni datos reales de Supabase.
+
+LIMITACIONES
+Las pruebas de Supabase son simuladas. No se pudo verificar el sitio publicado de GitHub Pages desde este entorno. La confirmación final requiere la prueba manual entre tus dispositivos descrita en E95.2.2-INSTALACION-GITHUB.txt.

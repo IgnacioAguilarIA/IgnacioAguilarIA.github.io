@@ -1,0 +1,29 @@
+AGENDAFICH E95.2.2 — INSTRUCCIONES PARA GITHUB
+
+Esta actualización corrige el estado visual de los botones de consumo cuando otro dispositivo registra una comida.
+
+ARCHIVOS DE APLICACIÓN QUE DEBEN REEMPLAZARSE
+1. index.html
+2. js/54-nutrition-consumption.js
+3. sw.js
+
+El parche acumulado también contiene pruebas, manifiestos y documentación. Para publicar la corrección en GitHub Pages, al menos los tres archivos anteriores deben quedar en las rutas indicadas. Si querés conservar el historial y las pruebas del proyecto, subí también los archivos de pruebas y documentación incluidos en el ZIP.
+
+PASOS
+1. Extraé AgendaFICH_Actualizacion_E95_2_1_a_E95_2_2.zip.
+2. Abrí la raíz del repositorio, donde está index.html.
+3. Subí conservando las carpetas y ubicaciones originales.
+4. Reemplazá los tres archivos de aplicación indicados.
+5. Confirmá los cambios y esperá a que GitHub Pages publique.
+6. En los dispositivos, cerrá y volvé a abrir la página o hacé Ctrl+Shift+R. El Service Worker nuevo renueva la caché del shell.
+
+SUPABASE
+No se requiere ejecutar SQL ni modificar tablas. La corrección utiliza las consultas existentes de meals, meal_items e historial.
+
+PRUEBA MANUAL RECOMENDADA
+1. Abrí la misma cuenta en celular y computadora.
+2. Dejá Alimentación abierta en ambos dispositivos y seleccioná el mismo día/comida.
+3. Desde el celular registrá un alimento como consumido.
+4. Esperá la actualización periódica en la computadora.
+5. Confirmá que cambien tanto los macros como el botón a «Consumido» sin recargar manualmente.
+6. Repetí en sentido inverso y probá también desmarcar un alimento.

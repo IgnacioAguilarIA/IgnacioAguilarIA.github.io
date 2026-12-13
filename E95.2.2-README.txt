@@ -1,0 +1,9 @@
+AGENDAFICH E95.2.2
+
+Corrección de la sincronización visual de los botones de consumo entre dispositivos.
+
+Al actualizarse una jornada correctamente desde Supabase, los estados individuales de los alimentos se vuelven a consultar y se reflejan en los botones «Consumir» / «Consumido». Los cambios pendientes del dispositivo activo conservan prioridad hasta confirmarse; los errores de red y otras cuentas no invalidan la caché válida.
+
+No requiere migraciones SQL. No modifica macros, cantidades, historial, despensa ni el controlador compartido. Entrenamiento, Agenda, Calendario y autenticación permanecen fuera del alcance.
+
+Para desplegar en GitHub Pages, aplicar el parche incremental E95.2.1 → E95.2.2 respetando index.html, js/ y sw.js. Luego hacer una recarga forzada.

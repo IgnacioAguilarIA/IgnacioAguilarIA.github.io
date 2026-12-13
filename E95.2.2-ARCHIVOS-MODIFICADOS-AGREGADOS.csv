@@ -1,0 +1,16 @@
+tipo,ruta,descripcion
+modificado,index.html,Renueva el cache-busting del módulo de consumo
+modificado,js/54-nutrition-consumption.js,Refresca estados de botones desde Supabase tras la actualización de comidas y protege lecturas asíncronas
+modificado,sw.js,Renueva la versión del shell cacheado
+modificado,README.md,Documenta la corrección E95.2.2
+modificado,tests/nutrition-calculation-integrity-e23.test.cjs,Actualiza el contrato histórico de cache-busting
+modificado,tests/nutrition-substitution-pantry-e94.test.cjs,Actualiza el contrato histórico de la versión del Service Worker
+modificado,tests/nutrition-integral-opt-in-e95.test.cjs,Actualiza la prueba de versión y caché a E95.2.2
+agregado,tests/nutrition-cross-device-consumption-refresh-e95-2-2.test.cjs,Ocho pruebas específicas de refresco remoto, caché, cuenta y operaciones locales pendientes
+agregado,E95.2.2-README.txt,Resumen de la versión
+agregado,E95.2.2-CAMBIOS.txt,Detalle técnico de la corrección
+agregado,E95.2.2-INSTALACION-GITHUB.txt,Instrucciones de despliegue y prueba manual
+agregado,E95.2.2-VALIDACION.txt,Resultados y limitaciones de las pruebas
+agregado,E95.2.2-PROTEGIDOS.sha256,Manifiesto actualizado de 304 archivos protegidos
+agregado,E95.2.2-ENTREGA-INTEGRIDAD.sha256,Manifiesto integral de la entrega
+agregado,E95.2.2-ARCHIVOS-MODIFICADOS-AGREGADOS.csv,Inventario de cambios acumulados de E95.2.2

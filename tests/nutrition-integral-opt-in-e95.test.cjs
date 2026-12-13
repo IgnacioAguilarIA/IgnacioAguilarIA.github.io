@@ -138,11 +138,12 @@ test('E95 guarda la preferencia en nutrition_preferences filtrada por el usuario
   assert.match(source,/let enabled=false/);
 });
 
-test('E95.2.1 carga assets con cache-bust nuevo y renueva el service worker',()=>{
+test('E95.2.2 sincroniza los estados de consumo y renueva el cache del cliente',()=>{
   const html=read('index.html');
   assert.match(html,/css\/171-nutrition-integral-e95\.css\?v=e95\.2\.1/);
   assert.match(html,/js\/107-nutrition-integral-e95\.js\?v=e95\.2\.1/);
-  assert.match(read('sw.js'),/agenda-fich-v98-shell-v15-e95-2-1/);
+  assert.match(html,/js\/54-nutrition-consumption\.js\?v=e95\.2\.2-sync/);
+  assert.match(read('sw.js'),/agenda-fich-v98-shell-v16-e95-2-2-sync/);
 });
 
 test('E95 amplía la persistencia, los snapshots y las exportaciones',()=>{

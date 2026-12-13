@@ -8,6 +8,9 @@
   let activeDateKey='';
   const pendingFlushes=new Map();
   const itemSyncLocks=new Map();
+  const loadVersions=new Map();
+  let decorateVersion=0;
+  let forceDecorateQueued=false;
 
   function uid(){return String((typeof currentUser!=='undefined'&&currentUser?.id)||'guest')}
   function cacheKey(mealId,userId=uid()){return `${String(userId)}::${String(mealId)}`}
@@ -169,6 +172,9 @@
       if(changed)writeItemCache(mealId,cached,owner);
       return cached;
     }
+    const loadVersion=(loadVersions.get(mapKey)||0)+1;
+    loadVersions.set(mapKey,loadVersion);
+    const isLatestLoad=()=>loadVersions.get(mapKey)===loadVersion&&uid()===owner;
     const loader=(async()=>{
       try{
         const raw=await window.AgendaNutritionData?.loadMealItems?.(String(mealId),owner) || [];
@@ -199,8 +205,8 @@
         // Una respuesta online vacía es autoritativa: no resucitamos alimentos
         // que fueron eliminados y permanecen solo en una copia local antigua.
         if(!items.length){const fallback=makeFallbackItem(findMeal(mealId),owner);if(fallback)items=[fallback]}
-        cache.set(mapKey,{items});
-        if(items.some(x=>x.persisted))writeItemCache(mealId,items,owner);
+        if(isLatestLoad())cache.set(mapKey,{items});
+        if(isLatestLoad()&&items.some(x=>x.persisted))writeItemCache(mealId,items,owner);
         if(uid()===owner&&Object.keys(pending).length)flushPending().catch(()=>{});
         return items;
       }catch(err){
@@ -214,14 +220,22 @@
           return {...item,persisted:!!item.persisted,consumed,consumed_at:consumed?stamp:null};
         });
         if(items.length){notifySync('pending','Mostrando los alimentos guardados en este dispositivo; falta confirmar la sincronización.',owner)}else{const fallback=makeFallbackItem(findMeal(mealId),owner);items=fallback?[fallback]:[];notifySync('warning','No se pudieron recuperar los alimentos detallados; se muestra el resumen de respaldo de la comida.',owner)}
-        cache.set(mapKey,{items});return items;
+        if(isLatestLoad())cache.set(mapKey,{items});
+        return items;
       }
     })();
     cache.set(mapKey,{items:[],promise:loader});
     return loader;
   }
 
-  function invalidate(mealId){if(mealId)cache.delete(cacheKey(mealId));}
+  function invalidate(mealId,userId=uid()){
+    if(!mealId)return;
+    const key=cacheKey(mealId,userId);
+    cache.delete(key);
+    // Invalidate in-flight reads too: a response started before the refresh must
+    // never overwrite the newer server state in the per-meal cache.
+    loadVersions.set(key,(loadVersions.get(key)||0)+1);
+  }
   function emitChange(detail){try{document.dispatchEvent(new CustomEvent('agenda:nutrition-meal-item-consumption-changed',{detail}));}catch(_){}}
   function setPanelBusy(card,busy){card?.querySelectorAll?.('.nutrition-consumption-toggle,.nutrition-consumption-all').forEach(button=>{button.disabled=!!busy})}
 
@@ -439,7 +453,8 @@
     }finally{setPanelBusy(card,false)}
   }
 
-  async function decorate(){
+  async function decorate(forceRefresh=false){
+    const pass=++decorateVersion;
     const list=$('mealList');
     if(!list)return;
     const owner=uid();
@@ -447,15 +462,15 @@
     let historyByItem=new Map();
     try{
       const rows=await window.AgendaNutritionData?.loadConsumptionHistory?.(1)||[];
-      if(uid()!==owner)return;
+      if(uid()!==owner||pass!==decorateVersion)return;
       historyByItem=new Map((Array.isArray(rows)?rows:[]).filter(row=>row?.meal_item_id).map(row=>[String(row.meal_item_id),row]));
     }catch(_){/* El panel sigue disponible cuando el historial no está accesible. */}
     for(const card of cards){
-      if(uid()!==owner)return;
+      if(uid()!==owner||pass!==decorateVersion)return;
       const mealId=String(card.dataset.mealId||'');
       if(!mealId)continue;
-      const items=await getItems(mealId);
-      if(uid()!==owner)return;
+      const items=await getItems(mealId,forceRefresh);
+      if(uid()!==owner||pass!==decorateVersion)return;
       items.forEach(item=>{
         const history=historyByItem.get(String(item.id));
         if(history&&item.consumed){
@@ -473,9 +488,31 @@
     }
   }
 
-  function schedule(){
+  function schedule(forceRefresh=false){
+    // A normal DOM mutation must not downgrade a server-forced refresh that was
+    // queued by agenda:nutrition-meals-loaded moments earlier.
+    forceDecorateQueued=forceDecorateQueued||forceRefresh===true;
     clearTimeout(renderTimer);
-    renderTimer=setTimeout(()=>{renderTimer=null;decorate().catch(()=>{})},40);
+    renderTimer=setTimeout(()=>{
+      renderTimer=null;
+      const shouldForce=forceDecorateQueued;
+      forceDecorateQueued=false;
+      decorate(shouldForce).catch(()=>{});
+    },40);
+  }
+
+  function handleMealsLoaded(detail={}){
+    const owner=uid();
+    if(detail.state!=='success')return;
+    if(detail.userId&&String(detail.userId)!==owner)return;
+    const loadedDay=Number(detail.day);
+    const selectedDay=typeof nutritionDay!=='undefined'?Number(nutritionDay):null;
+    if(Number.isInteger(loadedDay)&&Number.isInteger(selectedDay)&&loadedDay!==selectedDay)return;
+    const meals=Array.isArray(detail.meals)?detail.meals:[];
+    meals.forEach(meal=>{if(meal?.id!=null)invalidate(String(meal.id),owner)});
+    // The main refresh updates macros from history; force the independent item
+    // cache to read the same server snapshot so each Consumir button follows it.
+    schedule(true);
   }
 
   function init(){
@@ -498,6 +535,7 @@
       });
       observer.observe(list,{childList:true,subtree:true});
     }
+    document.addEventListener('agenda:nutrition-meals-loaded',event=>handleMealsLoaded(event.detail||{}));
     document.addEventListener('agenda:nutrition-meal-items-saved',event=>{
       const owner=uid();
       if(event.detail?.userId&&String(event.detail.userId)!==owner)return;

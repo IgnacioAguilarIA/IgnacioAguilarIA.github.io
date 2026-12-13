@@ -1,0 +1,34 @@
+AGENDAFICH E95.2.2 — ACTUALIZACIÓN DE SINCRONIZACIÓN DEL CONSUMO ENTRE DISPOSITIVOS
+Base directa: AgendaFICH E95.2.1
+
+PROBLEMA OBSERVADO
+Al realizar un consumo desde un dispositivo, los macros se actualizaban en otro dispositivo mediante la consulta del historial, pero los botones «Consumir» podían conservar el estado previo debido a la caché independiente de los alimentos por comida.
+
+CORRECCIÓN
+- El módulo de consumo ahora escucha el evento agenda:nutrition-meals-loaded.
+- Cuando la carga de las comidas termina correctamente para la cuenta y jornada activas, invalida la caché de los alimentos de esas comidas y solicita una lectura nueva desde Supabase.
+- Los estados de los botones se reconstruyen desde la misma instantánea remota que ya refresca los macros.
+- Una carga fallida o una respuesta de otra cuenta no invalida la caché válida.
+- Los cambios pendientes locales mantienen prioridad sobre el estado remoto hasta que Supabase confirme su sincronización.
+- Se agregaron versiones de lectura por comida y secuencias de renderizado para impedir que una respuesta asíncrona antigua sobrescriba una lectura más reciente.
+- Se renovó el cache-busting del módulo y el identificador del Service Worker.
+
+ARCHIVOS DE APLICACIÓN MODIFICADOS
+- index.html
+- js/54-nutrition-consumption.js
+- sw.js
+
+PRUEBAS MODIFICADAS / AGREGADAS
+- tests/nutrition-calculation-integrity-e23.test.cjs (contrato histórico de cache-busting)
+- tests/nutrition-substitution-pantry-e94.test.cjs (contrato histórico de versión del Service Worker)
+- tests/nutrition-integral-opt-in-e95.test.cjs (contrato de renovación de caché)
+- tests/nutrition-cross-device-consumption-refresh-e95-2-2.test.cjs (8 pruebas nuevas)
+
+NO SE MODIFICÓ
+- js/03-inline-script-03.js ni el controlador compartido.
+- Entrenamiento, Agenda, Calendario o autenticación.
+- Persistencia de macros, cantidades reales, sustituciones o despensa.
+- SQL, tablas, políticas RLS ni datos de Supabase.
+
+INSTALACIÓN
+Aplicar los archivos del parche E95.2.1 → E95.2.2 respetando las rutas. No ejecutar SQL. Después de publicar, recargar la web; el nuevo identificador de Service Worker y la URL versionada del módulo fuerzan la descarga de los recursos actualizados.

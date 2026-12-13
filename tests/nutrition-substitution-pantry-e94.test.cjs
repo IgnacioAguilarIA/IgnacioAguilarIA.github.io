@@ -90,10 +90,12 @@ test('E94.1 renderiza macros separados por nutriente en los resultados de sustit
 test('E94 carga el módulo aislado, sus estilos y actualiza la caché',()=>{
   const html=read('index.html');
   assert.match(html,/170-nutrition-substitution-pantry-e94\.css\?v=e94\.1/);
-  for(const file of ['49-nutrition-persistence.js','54-nutrition-consumption.js','66-nutrition-pantry.js'])assert.ok(html.includes(`./js/${file}?v=e94`));
+  assert.ok(html.includes('./js/49-nutrition-persistence.js?v=e94'));
+  assert.ok(html.includes('./js/54-nutrition-consumption.js?v=e95.2.2-sync'));
+  assert.ok(html.includes('./js/66-nutrition-pantry.js?v=e94'));
   assert.match(html,/105-nutrition-actual-consumption-e92\.js\?v=e94\.1/);
   assert.ok(fs.existsSync(path.join(root,'css/170-nutrition-substitution-pantry-e94.css')));
-  assert.match(read('sw.js'),/agenda-fich-v98-shell-v15-e95-2-1/);
+  assert.match(read('sw.js'),/agenda-fich-v98-shell-v16-e95-2-2-sync/);
 });
 
 test('E94 conserva las sustituciones pendientes offline sin que el historial anterior las sobrescriba',()=>{

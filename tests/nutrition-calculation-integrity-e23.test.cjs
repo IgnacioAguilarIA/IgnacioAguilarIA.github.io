@@ -123,7 +123,7 @@ test('E23 presentation is scoped to Alimentación and preserves accessibility mo
   assert.match(css, /forced-colors:\s*active/);
   const html = read('index.html');
   assert.match(html, /104-nutrition-calculation-integrity-e23\.css\?v=e23/);
-  for (const src of ['49-nutrition-persistence.js?v=e94', '52-nutrition-meal-builder.js?v=e23', '54-nutrition-consumption.js?v=e94', '55-nutrition-live-summary.js?v=e23']) {
+  for (const src of ['49-nutrition-persistence.js?v=e94', '52-nutrition-meal-builder.js?v=e23', '54-nutrition-consumption.js?v=e95.2.2-sync', '55-nutrition-live-summary.js?v=e23']) {
     assert.ok(html.includes(src), `missing E23 cache version: ${src}`);
   }
 });
