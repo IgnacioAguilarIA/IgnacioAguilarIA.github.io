@@ -1,0 +1,36 @@
+AGENDAFICH E95.2.3 — INFORME DE VALIDACIÓN
+
+PRUEBAS ESPECÍFICAS DE ENTRENAMIENTO
+6/6 aprobadas:
+- Cancelar la confirmación conserva la sesión activa y evita iniciar el cierre.
+- El botón principal y el acceso rápido utilizan la misma confirmación.
+- Cada RIR queda registrado por separado en el detalle de S1, S2, S3, etc.
+- Los campos RIR vacíos no se convierten en RIR 0 al calcular el promedio.
+- El historial reconstruye y presenta los RIR individuales desde los registros guardados.
+- La pantalla identifica las columnas Reps, Kg y RIR por serie y conserva la entrada individual.
+
+BATERÍA COMPLETA
+Comando: `node --test tests/*.test.cjs`
+- 561 pruebas ejecutadas.
+- 558 aprobadas.
+- 3 fallidas.
+
+Las mismas tres pruebas de Alimentación ya fallaban en E95.2.2 (555 pruebas totales, 552 aprobadas y las mismas 3 fallidas). No son regresiones de E95.2.3:
+1. `E93 actualizar grupo conserva IDs existentes y elimina alimentos quitados` — el test espera 1 y recibe 0.
+2. `E93 permite eliminar una comida adicional completa sin afectar comidas planificadas` — el test espera 1 y recibe 0.
+3. `la eliminación falla de forma segura si Supabase no reconoce la RPC de reversión` — el test esperaba un rechazo que no se produjo.
+
+SINTAXIS
+- 107/107 archivos JavaScript pasan `node --check`.
+- `sw.js` pasa `node --check`.
+
+INTEGRIDAD
+- El manifiesto E95.2.3 de archivos protegidos mantiene los 304 archivos del conjunto protegido E95.2.2 y actualiza los hashes de cinco rutas modificadas intencionalmente: `js/07-v31-training-persistence.js`, `sw.js`, dos pruebas que comprueban la versión del Service Worker y `README.md` (documentación de esta entrega).
+- La integridad de entrega completa se registra en `E95.2.3-ENTREGA-INTEGRIDAD.sha256`.
+- La hoja `css/18-v48-training-actuals-style.css` permanece idéntica a la versión base.
+- No se modifican `index.html`, el script principal compartido `js/03-inline-script-03.js`, los controladores de navegación ni los módulos de Alimentación.
+
+ALCANCE Y LIMITACIONES
+- No se requiere SQL y no se cambian tablas, columnas ni políticas de Supabase.
+- Las pruebas de Node validan el comportamiento del código en entornos controlados; no sustituyen una prueba manual en el sitio publicado ni en cada dispositivo.
+- No se verificó una sesión real contra la instancia de Supabase ni se pudo probar visualmente el sitio publicado desde este entorno. Seguir las pruebas manuales de `E95.2.3-INSTALACION-GITHUB.txt` después de desplegar.

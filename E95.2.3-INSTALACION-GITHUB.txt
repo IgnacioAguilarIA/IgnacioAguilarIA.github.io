@@ -1,0 +1,32 @@
+AGENDAFICH E95.2.3 — INSTRUCCIONES DE PUBLICACIÓN EN GITHUB
+
+Esta actualización mejora exclusivamente dos aspectos de Entrenamiento: pide confirmación antes de finalizar una sesión y conserva/visualiza el RIR individual de cada serie.
+
+ARCHIVOS DE APLICACIÓN QUE DEBEN REEMPLAZARSE
+1. `js/07-v31-training-persistence.js`
+2. `sw.js`
+
+IMPORTANTE: conservar exactamente las rutas anteriores. No hace falta reemplazar `index.html`, ninguna hoja CSS ni los demás archivos de la aplicación.
+
+PASOS
+1. Extraé el archivo ZIP actualizado.
+2. Abrí la raíz del repositorio de GitHub, donde se encuentra `index.html`.
+3. Entrá en la carpeta `js` y reemplazá `07-v31-training-persistence.js` por el del paquete E95.2.3.
+4. En la raíz del repositorio, reemplazá `sw.js`.
+5. Confirmá los cambios y dejá que GitHub Pages publique la actualización.
+6. En cada dispositivo, recargá la aplicación con `Ctrl + Shift + R` o cerrala y volvé a abrirla. El nuevo identificador del Service Worker es `agenda-fich-v98-shell-v17-e95-2-3-training`.
+
+SUPABASE
+No ejecutar SQL. No hay migraciones, columnas nuevas ni cambios de políticas. Los valores individuales se guardan en el detalle de notas del registro existente; la columna numérica `rir` conserva el promedio para compatibilidad con estadísticas anteriores.
+
+PRUEBAS MANUALES RECOMENDADAS
+1. Iniciá una sesión de entrenamiento de prueba y completá tres series de un ejercicio.
+2. Ingresá, por ejemplo, RIR 2 en la primera serie, RIR 1 en la segunda y RIR 0 en la tercera. Comprobá que cada campo conserva su valor aunque cambies de ejercicio y vuelvas.
+3. En el historial, verificá que el detalle distinga S1, S2 y S3 e indique el RIR de cada una.
+4. Usá «copiar valores anteriores» sobre un registro que tenga detalle por serie y verificá que recupere cada RIR en su fila correspondiente.
+5. Iniciá otra sesión, tocá «Terminar entrenamiento» y elegí «Cancelar». La sesión debe seguir activa y los valores deben permanecer.
+6. Volvé a tocar «Terminar entrenamiento» y confirmá. Solo entonces debe ejecutarse el cierre y aparecer el resumen final.
+7. Repetí la confirmación desde el botón de finalización del acceso rápido si aparece en tu dispositivo.
+
+VALIDACIÓN AUTOMATIZADA
+El informe `E95.2.3-VALIDACION.txt` contiene los resultados de la batería completa. Tres pruebas históricas de Alimentación siguen fallando igual que en E95.2.2; no son fallas introducidas por este cambio.

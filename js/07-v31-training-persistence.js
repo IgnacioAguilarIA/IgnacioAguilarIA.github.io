@@ -3,6 +3,14 @@
   let sessionInterval=null,sessionStartedAt=null,sessionSeconds=0,wakeLock=null,activeSession=null,finishing=false;
   const KEY='agendaTrainingV31';
   const q=id=>document.getElementById(id);
+  function ensurePerSetRirStyles(){
+    if(q('e9523PerSetRirStyles'))return;
+    const style=document.createElement('style');
+    style.id='e9523PerSetRirStyles';
+    style.textContent=`#v28WorkoutOverlay #v47SetList .v48-set-head{display:grid;grid-template-columns:56px repeat(3,minmax(0,1fr)) 34px;gap:6px;align-items:center;padding:0 3px 4px;color:var(--muted);font-size:9px;font-weight:800;text-align:center}#v28WorkoutOverlay #v47SetList .v48-set-head>span:first-child{text-align:left}@media(max-width:600px){#v28WorkoutOverlay #v47SetList .v48-set-head{grid-template-columns:42px 1fr 1fr 1fr 32px;gap:6px}}`;
+    (document.head||document.documentElement).appendChild(style);
+  }
+  ensurePerSetRirStyles();
   const list=()=>Array.isArray(workoutExercises)?workoutExercises:[];
   const fmt=s=>{s=Math.max(0,Math.floor(Number(s)||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`};
   const today=()=>typeof todayISO==='function'?todayISO():new Date().toISOString().slice(0,10);
@@ -109,6 +117,10 @@
     const sets=Math.max(0,Number(ex.sets)||1);
     const data=activeSession.actuals[index]||{reps:[],weight:[],rir:[],done:[]};
     listEl.innerHTML='';
+    const head=document.createElement('div');
+    head.className='v48-set-head';
+    ['Serie','Reps','Kg','RIR',''].forEach((label)=>{const cell=document.createElement('span');cell.textContent=label;head.appendChild(cell)});
+    listEl.appendChild(head);
     let completed=0,volume=0;
     for(let i=0;i<sets;i++){
       if(data.done[i])completed++;
@@ -127,7 +139,7 @@
       weight.addEventListener('input',()=>{data.weight[i]=weight.value;save();updateRepStatus()});
       const rir=document.createElement('input');
       rir.type='number';rir.min='0';rir.max='10';rir.step='1';rir.inputMode='numeric';rir.className='v48-set-input';
-      rir.placeholder=ex.rir??'RIR';rir.value=data.rir[i]??'';
+      rir.placeholder='RIR';rir.value=data.rir[i]??'';rir.title=`RIR independiente de la serie ${i+1}`;
       rir.setAttribute('aria-label',`RIR serie ${i+1}`);
       rir.addEventListener('input',()=>{data.rir[i]=rir.value;save();updateRepStatus()});
       const btn=document.createElement('button');
@@ -176,6 +188,8 @@
       const reps=parseSeriesValues(log?.reps);
       const weights=parseSeriesValues(log?.weight);
       const rirs=parseSeriesValues(log?.rir);
+      const rirDetails=parseWorkoutRirDetails(log);
+      if(rirDetails.length)rirDetails.forEach(detail=>{if(detail.set>0)rirs[detail.set-1]=detail.value;});
       for(let i=0;i<data.reps.length;i++){
         if(reps[i]!==undefined&&reps[i]!==''&&reps[i]!=='-')data.reps[i]=reps[i];
         if(weights[i]!==undefined&&weights[i]!==''&&weights[i]!=='-')data.weight[i]=weights[i];
@@ -188,6 +202,32 @@
       renderedIndex=index;
       return true;
     }catch(_){return false;}}};index=Math.max(0,Math.min(index,a.length-1));const ex=a[index];q('v28WorkoutDayLabel').textContent=`${DAYS[workoutDay]} · ${a.length} ejercicios`;q('v28StepLabel').textContent=`Ejercicio ${index+1} de ${a.length}`;q('v28CurrentName').textContent=ex.exercise||'Ejercicio';const chips=q('v28CurrentChips');chips.innerHTML='';[['Series',ex.sets],['Reps',ex.reps],['RIR',ex.rir],['Descanso',ex.rest_seconds?`${ex.rest_seconds}s`:null],['Peso',ex.weight],['Tempo',ex.tempo]].forEach(([k,v])=>{if(v===null||v===undefined||v==='')return;const c=document.createElement('span');c.className='v28-chip';c.textContent=`${k}: ${v}`;chips.appendChild(c)});q('v28CurrentNote').textContent=ex.notes||'';q('v28CurrentNote').style.display=ex.notes?'block':'none';q('v28PrevBtn').disabled=index===0;q('v28NextBtn').disabled=index===a.length-1;q('v28ProgressBar').style.width=`${Math.round((index+1)/a.length*100)}%`;const s=q('v28SessionList');s.innerHTML='';a.forEach((e,i)=>{const p=document.createElement('div');p.className='v28-session-pill'+(i===index?' active':'');const done=activeSession?.loggedIndexes?.includes(i);p.textContent=`${i+1}. ${e.exercise||'Ejercicio'}${done?' ✓':''}`;p.onclick=()=>{captureVisibleActuals();index=i;renderedIndex=-1;save();updateFull()};s.appendChild(p)});q('v28TimerDisplay').textContent=fmt(timerSeconds);q('v28SessionClock').textContent=fmt(sessionSeconds);updateMini();renderRepTracker({capture:false});renderedIndex=index}
+  function parseWorkoutRirDetails(log){const out=[];const re=/S\s*(\d+)\s+(?:✓\s*)?([^·|]+?)\s+reps\s+·\s+([^·|]+?)\s+kg\s+·\s+RIR\s+([^·|]+)/gi;let m;while((m=re.exec(String(log?.notes||''))))out.push({set:Number(m[1]),reps:m[2].trim(),weight:m[3].trim(),value:m[4].trim()});return out;}
+  function patchWorkoutHistoryRirDisplay(){
+    const original=window.renderWorkoutHistory;
+    if(typeof original!=='function'||original.__e9523PerSetRir)return;
+    function wrapped(){
+      const result=original.apply(this,arguments);
+      try{
+        const host=q('workoutHistoryList');
+        const rows=host?[...host.children]:[];
+        (Array.isArray(workoutLogs)?workoutLogs:[]).slice(0,12).forEach((log,i)=>{
+          const meta=rows[i]?.querySelector?.('.history-meta');
+          const details=parseWorkoutRirDetails(log);
+          if(!meta||!details.length)return;
+          const perSet=details.map(x=>`S${x.set}: ${x.reps} reps · ${x.weight} kg · RIR ${x.value}`).join(' | ');
+          const noteText=String(log.notes||'').trim();
+          const extraNotes=noteText&&!noteText.startsWith('Registro por series:')?` · ${noteText}`:'';
+          meta.textContent=`${details.length} series · ${perSet}${extraNotes}`;
+        });
+      }catch(_){ }
+      return result;
+    }
+    wrapped.__e9523PerSetRir=true;
+    wrapped.__e9523Original=original;
+    window.renderWorkoutHistory=wrapped;
+  }
+  patchWorkoutHistoryRirDisplay();
   async function wake(){try{if('wakeLock' in navigator)wakeLock=await navigator.wakeLock.request('screen')}catch(_){}}
   async function unwake(){try{if(wakeLock){await wakeLock.release();wakeLock=null}}catch(_){}}
   function syncTimerFromClock(now=Date.now()){
@@ -240,7 +280,7 @@
   function actualSetTouched(actual,i){if(!actual)return false;return !!(Array.isArray(actual?.done)&&actual.done[i])||['reps','weight','rir'].some(k=>Array.isArray(actual?.[k])&&String(actual[k][i]??'').trim()!=='');}
   function actualSetsCount(actual){const n=Math.max(Array.isArray(actual?.reps)?actual.reps.length:0,Array.isArray(actual?.weight)?actual.weight.length:0,Array.isArray(actual?.rir)?actual.rir.length:0,Array.isArray(actual?.done)?actual.done.length:0);let count=0;for(let i=0;i<n;i++)if(actualSetTouched(actual,i))count++;return count;}
   function hasActualData(actual){return actualSetsCount(actual)>0;}
-  function buildWorkoutLogPayload(ex,actual,sessionId,performedAt){const entered=Array.isArray(actual?.reps)?actual.reps.map(v=>String(v??'').trim()):[];const weights=Array.isArray(actual?.weight)?actual.weight.map(v=>String(v??'').trim()):[];const rirs=Array.isArray(actual?.rir)?actual.rir.map(v=>String(v??'').trim()):[];const done=Array.isArray(actual?.done)?actual.done.filter(Boolean).length:0;const repsText=entered.some(Boolean)?entered.map((v,j)=>`S${j+1}:${v||'-'}`).join(' · '):(ex?.reps||'');const weightText=weights.some(Boolean)?weights.map((v,j)=>`S${j+1}:${v||'-'}`).join(' · '):(ex?.weight||'');const numericRirs=rirs.map(Number).filter(Number.isFinite);const rirAvg=numericRirs.length?Math.round(numericRirs.reduce((a,b)=>a+b,0)/numericRirs.length*10)/10:(ex?.rir===''||ex?.rir===null||ex?.rir===undefined?null:Number(ex?.rir));const volume=entered.reduce((sum,v,j)=>{const rr=Number(v),ww=Number(weights[j]);return sum+(Number.isFinite(rr)&&rr>0&&Number.isFinite(ww)&&ww>0?rr*ww:0)},0);const detail=`Registro por series: ${entered.map((r,j)=>`S${j+1} ${r||'-'} reps · ${weights[j]||'-'} kg · RIR ${rirs[j]||'-'}`).join(' | ')} · Volumen ${Math.round(volume*10)/10} kg · Sesión ${sessionId}`;return{user_id:currentUser.id,exercise_id:ex.id,exercise_name:ex.exercise,performed_at:performedAt,sets_completed:actualSetsCount(actual)||null,reps:repsText,weight:weightText,rir:rirAvg,notes:detail};}
+  function buildWorkoutLogPayload(ex,actual,sessionId,performedAt){const entered=Array.isArray(actual?.reps)?actual.reps.map(v=>String(v??'').trim()):[];const weights=Array.isArray(actual?.weight)?actual.weight.map(v=>String(v??'').trim()):[];const rirs=Array.isArray(actual?.rir)?actual.rir.map(v=>String(v??'').trim()):[];const done=Array.isArray(actual?.done)?actual.done.filter(Boolean).length:0;const repsText=entered.some(Boolean)?entered.map((v,j)=>`S${j+1}:${v||'-'}`).join(' · '):(ex?.reps||'');const weightText=weights.some(Boolean)?weights.map((v,j)=>`S${j+1}:${v||'-'}`).join(' · '):(ex?.weight||'');const numericRirs=rirs.map(v=>String(v??'').trim()).filter(v=>v!=='').map(Number).filter(Number.isFinite);const rirAvg=numericRirs.length?Math.round(numericRirs.reduce((a,b)=>a+b,0)/numericRirs.length*10)/10:(ex?.rir===''||ex?.rir===null||ex?.rir===undefined?null:Number(ex?.rir));const volume=entered.reduce((sum,v,j)=>{const rr=Number(v),ww=Number(weights[j]);return sum+(Number.isFinite(rr)&&rr>0&&Number.isFinite(ww)&&ww>0?rr*ww:0)},0);const detail=`Registro por series: ${entered.map((r,j)=>`S${j+1} ${r||'-'} reps · ${weights[j]||'-'} kg · RIR ${rirs[j]||'-'}`).join(' | ')} · Volumen ${Math.round(volume*10)/10} kg · Sesión ${sessionId}`;return{user_id:currentUser.id,exercise_id:ex.id,exercise_name:ex.exercise,performed_at:performedAt,sets_completed:actualSetsCount(actual)||null,reps:repsText,weight:weightText,rir:rirAvg,notes:detail};}
   function pendingWorkoutKey(){return `agendaWorkoutPendingLogs:${currentUser?.id||'guest'}`}
   function readPendingWorkoutLogs(){try{const x=JSON.parse(localStorage.getItem(pendingWorkoutKey())||'[]');return Array.isArray(x)?x:[]}catch(_){return[]}}
   function writePendingWorkoutLogs(rows){try{localStorage.setItem(pendingWorkoutKey(),JSON.stringify(rows||[]))}catch(_){} }
@@ -249,7 +289,7 @@
   async function logExercise(i){if(!activeSession||activeSession.loggedIndexes.includes(i))return true;const ex=list()[i];if(!ex?.id||!currentUser?.id)return false;const actual=activeSession.actuals?.[i];if(!hasActualData(actual))return true;const payload=buildWorkoutLogPayload(ex,actual,activeSession.id,activeSession.performedAt);payload.__local_key=`${activeSession.id}:${ex.id}`;const saved=await persistWorkoutLog(payload);if(saved){activeSession.loggedIndexes.push(i);save()}return saved}
   async function next(){captureVisibleActuals();save();await logExercise(index);const rest=Math.max(0,Number(list()[index]?.rest_seconds)||0);if(index<list().length-1){index++;renderedIndex=-1;save();updateFull();if(rest>0){setMode('countdown');timerSeconds=rest;save();startTimer()}else setMode('stopwatch')}else await finish()}
   async function prev(){if(index>0){captureVisibleActuals();index--;renderedIndex=-1;save();updateFull();setMode('stopwatch')}}
-  async function finish(){if(finishing||!activeSession)return;captureVisibleActuals();save();finishing=true;const session=JSON.parse(JSON.stringify(activeSession));session.finished=true;const exercises=list().map(x=>({...x}));const actuals=Array.isArray(session.actuals)?session.actuals.map(x=>({reps:Array.isArray(x?.reps)?x.reps.slice():[],weight:Array.isArray(x?.weight)?x.weight.slice():[],rir:Array.isArray(x?.rir)?x.rir.slice():[],done:Array.isArray(x?.done)?x.done.slice():[]})):[];const originalLogged=Array.isArray(session.loggedIndexes)?session.loggedIndexes.slice():[];const visibleLogged=new Set(originalLogged.filter(i=>hasActualData(actuals[i])));const mini=q('v31TrainingMini');if(mini)mini.classList.remove('show');q('v28WorkoutOverlay')?.classList.remove('show');v32TrainingActive(false);document.body.style.overflow='';const pendingJobs=[];for(let i=0;i<exercises.length;i++){if(visibleLogged.has(i))continue;const actual=actuals[i]||{};if(!hasActualData(actual))continue;const ex=exercises[i],payload=buildWorkoutLogPayload(ex,actual,session.id,session.performedAt);payload.__local_key=`${session.id}:${ex.id}`;pendingJobs.push({i,payload})}let savedCount=visibleLogged.size,queuedCount=0;for(const job of pendingJobs){const ok=await persistWorkoutLog(job.payload);if(ok){visibleLogged.add(job.i);savedCount=visibleLogged.size}else{queuedCount++;visibleLogged.add(job.i);savedCount=visibleLogged.size}}pauseTimer();stopClock();await unwake();await flushPendingWorkoutLogs();try{await loadWorkoutLogs();renderWorkoutHistory();renderWorkoutAnalytics?.();renderDashboard()}catch(_){}let totalVolume=0,maxWeight=0,setsDone=0;actuals.forEach(a=>{(a?.reps||[]).forEach((rv,j)=>{const rr=Number(rv),ww=Number(a?.weight?.[j]);if(actualSetTouched(a,j))setsDone++;if(Number.isFinite(rr)&&rr>0&&Number.isFinite(ww)&&ww>0){totalVolume+=rr*ww;maxWeight=Math.max(maxWeight,ww)}})});session.finished=true;session.loggedIndexes=[...visibleLogged];clear();activeSession=null;updateMini();q('v28WorkoutOverlay')?.classList.remove('show');v32TrainingActive(false);document.body.style.overflow='';finishing=false;const cmpSession={...session,actuals};const oldActive=activeSession;activeSession=cmpSession;showFinishSummary({count:savedCount,queuedCount,totalVolume,setsDone,maxWeight,comparison:comparisonForSession()});activeSession=oldActive;}
+  async function finish(){if(finishing||!activeSession)return;captureVisibleActuals();save();if(!window.confirm('¿Querés terminar este entrenamiento y guardar los registros ingresados? Si tocaste el botón por error, elegí Cancelar para continuar con la sesión.'))return;finishing=true;const session=JSON.parse(JSON.stringify(activeSession));session.finished=true;const exercises=list().map(x=>({...x}));const actuals=Array.isArray(session.actuals)?session.actuals.map(x=>({reps:Array.isArray(x?.reps)?x.reps.slice():[],weight:Array.isArray(x?.weight)?x.weight.slice():[],rir:Array.isArray(x?.rir)?x.rir.slice():[],done:Array.isArray(x?.done)?x.done.slice():[]})):[];const originalLogged=Array.isArray(session.loggedIndexes)?session.loggedIndexes.slice():[];const visibleLogged=new Set(originalLogged.filter(i=>hasActualData(actuals[i])));const mini=q('v31TrainingMini');if(mini)mini.classList.remove('show');q('v28WorkoutOverlay')?.classList.remove('show');v32TrainingActive(false);document.body.style.overflow='';const pendingJobs=[];for(let i=0;i<exercises.length;i++){if(visibleLogged.has(i))continue;const actual=actuals[i]||{};if(!hasActualData(actual))continue;const ex=exercises[i],payload=buildWorkoutLogPayload(ex,actual,session.id,session.performedAt);payload.__local_key=`${session.id}:${ex.id}`;pendingJobs.push({i,payload})}let savedCount=visibleLogged.size,queuedCount=0;for(const job of pendingJobs){const ok=await persistWorkoutLog(job.payload);if(ok){visibleLogged.add(job.i);savedCount=visibleLogged.size}else{queuedCount++;visibleLogged.add(job.i);savedCount=visibleLogged.size}}pauseTimer();stopClock();await unwake();await flushPendingWorkoutLogs();try{await loadWorkoutLogs();renderWorkoutHistory();renderWorkoutAnalytics?.();renderDashboard()}catch(_){}let totalVolume=0,maxWeight=0,setsDone=0;actuals.forEach(a=>{(a?.reps||[]).forEach((rv,j)=>{const rr=Number(rv),ww=Number(a?.weight?.[j]);if(actualSetTouched(a,j))setsDone++;if(Number.isFinite(rr)&&rr>0&&Number.isFinite(ww)&&ww>0){totalVolume+=rr*ww;maxWeight=Math.max(maxWeight,ww)}})});session.finished=true;session.loggedIndexes=[...visibleLogged];clear();activeSession=null;updateMini();q('v28WorkoutOverlay')?.classList.remove('show');v32TrainingActive(false);document.body.style.overflow='';finishing=false;const cmpSession={...session,actuals};const oldActive=activeSession;activeSession=cmpSession;showFinishSummary({count:savedCount,queuedCount,totalVolume,setsDone,maxWeight,comparison:comparisonForSession()});activeSession=oldActive;}
   function parseWorkoutLogDetail(log){
     const reps=[]; const weights=[]; const rirs=[];
     const text=String(log?.notes||'');

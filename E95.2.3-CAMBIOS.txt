@@ -1,0 +1,35 @@
+AGENDAFICH E95.2.3 — CONFIRMACIÓN DE FINALIZACIÓN Y RIR INDEPENDIENTE POR SERIE
+Base directa: AgendaFICH E95.2.2
+
+OBJETIVOS
+1. Evitar que un toque accidental en «Terminar entrenamiento» cierre inmediatamente una sesión.
+2. Mantener, recuperar y mostrar un RIR independiente para cada serie de cada ejercicio.
+
+CAMBIOS IMPLEMENTADOS
+- Los botones «Terminar entrenamiento» de la vista principal y del acceso rápido ahora utilizan una confirmación previa del navegador.
+- Antes de mostrar la confirmación se capturan los campos visibles y se guarda el estado local. Si el usuario elige «Cancelar», la sesión permanece abierta, el entrenamiento sigue activo y los valores ingresados se conservan.
+- Solo al confirmar comienza el flujo de finalización existente: se cierra la vista, se guardan los registros, se detienen los temporizadores y se muestra el resumen.
+- Los campos RIR continúan siendo independientes por fila/serie y se identifican expresamente en la pantalla.
+- Al guardar un ejercicio, cada RIR se conserva en el detalle del registro correspondiente a su serie (S1, S2, S3, etc.). El historial ahora presenta cada serie con sus repeticiones, peso y RIR, en lugar de mostrar únicamente el promedio.
+- Al copiar valores de un registro previo, se recuperan los RIR individuales desde el detalle ya guardado.
+- Los campos RIR vacíos se excluyen del cálculo del promedio numérico. Así, una casilla vacía no se interpreta como RIR 0.
+- Se conserva la columna numérica `workout_logs.rir` con el promedio de los valores informados para mantener compatibilidad con estadísticas, gráficos y registros anteriores. Los valores por serie se guardan en las notas estructuradas existentes; no se agrega ni cambia una columna de Supabase.
+- El pequeño estilo de encabezados por serie se inyecta con un selector limitado a `#v28WorkoutOverlay #v47SetList`; no se cambia ninguna hoja CSS histórica.
+- Se renueva el identificador del Service Worker para que el navegador solicite los recursos actualizados.
+
+COMPATIBILIDAD Y ALCANCE
+- No se cambia el esquema de las tablas ni se necesita SQL.
+- No se modifica `index.html`, `js/03-inline-script-03.js`, el controlador general de secciones ni los módulos de Alimentación.
+- Se mantiene el almacenamiento local por usuario y la estructura de `actuals` existente.
+- Los registros históricos que ya contienen el detalle «Registro por series» pueden mostrar sus RIR individuales sin migrar los datos.
+- Los registros antiguos que solo tienen un RIR general continúan mostrando ese valor general; no se inventan valores por serie.
+
+ARCHIVOS DE APLICACIÓN QUE CAMBIAN
+- `js/07-v31-training-persistence.js`
+- `sw.js`
+
+PRUEBAS
+Se agregan seis pruebas específicas en `tests/training-confirmation-per-set-rir-e95-2-3.test.cjs`. También se actualizan los contratos históricos de integridad para reconocer la modificación autorizada del módulo de persistencia de Entrenamiento y la nueva versión del Service Worker.
+
+DESPLIEGUE
+Para publicar en GitHub Pages, reemplazar únicamente `js/07-v31-training-persistence.js` y `sw.js`, manteniendo las rutas. No reemplazar `index.html` y no ejecutar SQL. Ver `E95.2.3-INSTALACION-GITHUB.txt`.

@@ -1,7 +1,7 @@
 /* Agenda FICH — Service Worker V98 estable.
    Cachea solo el shell local y deja que los recursos usados se incorporen
    automáticamente mediante la estrategia network-first de fetch. */
-const CACHE='agenda-fich-v98-shell-v16-e95-2-2-sync';
+const CACHE='agenda-fich-v98-shell-v17-e95-2-3-training';
 const SHELL=['./','./index.html','./manifest.webmanifest'];
 
 self.addEventListener('install',event=>{
