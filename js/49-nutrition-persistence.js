@@ -531,6 +531,29 @@
     return `${map.year}-${map.month}-${map.day}`;
   }
 
+  // Restablece únicamente una marca de consumo vencida y solo si el registro
+  // sigue teniendo exactamente la marca temporal leída. No toca el historial
+  // ni la despensa: ambos conservan el registro histórico del día original.
+  async function resetExpiredMealItemConsumption(itemId,expectedConsumedAt=null,expectedUid=null){
+    const uid=currentUserId();
+    if(!uid||!itemId)return {ok:false,skipped:true};
+    if(expectedUid&&expectedUid!==uid)throw new Error('La cuenta activa cambió antes de restablecer el consumo vencido.');
+    const stamp=expectedConsumedAt===null||expectedConsumedAt===undefined||String(expectedConsumedAt)===''?null:String(expectedConsumedAt);
+    if(stamp&&dateKeyInCordoba(stamp)===dateKeyInCordoba(new Date()))return {ok:true,skipped:true,currentDay:true};
+    const c=await client();
+    assertSameUser(uid);
+    let query=c.from('nutrition_meal_items')
+      .update({consumed:false,consumed_at:null})
+      .eq('id',String(itemId))
+      .eq('user_id',uid)
+      .eq('consumed',true);
+    query=stamp?query.eq('consumed_at',stamp):query.is('consumed_at',null);
+    const {data,error}=await query.select('id');
+    if(error)throw error;
+    assertSameUser(uid);
+    return {ok:true,reset:Array.isArray(data)&&data.length>0};
+  }
+
   function sanitizeActualFoodOverride(value){
     if(!value||typeof value!=='object')return null;
     const name=text(value.name||value.food_name).slice(0,240);
@@ -1386,6 +1409,7 @@
     persistMealItems,
     deleteMealItems,
     loadMealItems,
+    resetExpiredMealItemConsumption,
     setMealItemConsumed,
     recordConsumptionHistory,
     syncActualConsumptionToPantry,

@@ -1,0 +1,46 @@
+AGENDAFICH E95.2.5 — RESTABLECIMIENTO PERSISTENTE DE CONSUMOS VENCIDOS
+Base directa: AgendaFICH E95.2.4
+
+DIAGNÓSTICO DE LA CUENTA
+La exportación de diagnóstico de Supabase del 14/12/2026 identificó 151 filas en nutrition_meal_items:
+- 7 filas con consumed=true y consumed_at perteneciente a jornadas anteriores.
+- 0 consumos marcados como correspondientes al 14/12/2026.
+- 0 consumos con timestamp nulo.
+- 0 consumos con fecha futura.
+- nutrition_consumption_history no tenía filas del 14/12/2026.
+Los siete IDs exactos están incluidos en el SQL de reparación puntual. La exportación también mostró historial histórico de los días 13, 10 y 07/12; ese historial debe permanecer intacto.
+
+CAUSA TÉCNICA
+E95.2.4 normalizaba en memoria los estados cuya fecha de consumo no correspondía a la jornada local actual. Sin embargo, esa normalización no persistía el reinicio en nutrition_meal_items. Por eso Supabase seguía almacenando consumed=true y la marca de tiempo anterior. También existía el riesgo de que una acción de consumo pendiente de un día anterior se reenviara al recuperar conexión.
+
+CORRECCIONES IMPLEMENTADAS
+- Se agregó resetExpiredMealItemConsumption en js/49-nutrition-persistence.js.
+- El restablecimiento actualiza únicamente nutrition_meal_items y exige coincidencia de id, user_id, consumed=true y consumed_at exacto (o NULL cuando corresponda).
+- Antes de actualizar, el método comprueba que la marca temporal no sea de la fecha local actual de America/Argentina/Cordoba.
+- No se usa setMealItemConsumed(false) para el reinicio automático: ese flujo puede gestionar historial/despensa. El nuevo método no borra ni reconstruye historial y no revierte inventario.
+- js/54-nutrition-consumption.js detecta estados vencidos desde servidor y caché, normaliza la interfaz y mantiene una cola reintentable para persistir el reinicio cuando vuelve la conexión.
+- Las acciones pendientes de consumo de un día anterior ya no se reenvían como consumed=true; se restablecen con la misma actualización condicional.
+- La sincronización utiliza el bloqueo existente por cuenta e ítem, comprueba la cuenta activa y evita pisar una acción local más reciente.
+- Se reintenta al cargar los alimentos, recuperar conexión, volver a la pestaña y periódicamente mientras haya pendientes.
+- Se renueva el identificador de caché del Service Worker.
+
+REPARACIÓN PUNTUAL DE LOS SIETE REGISTROS
+El archivo docs/E95.2.5-REPARACION-SUPABASE-7-CONSUMOS-VENCIDOS.sql es un script de una sola vez, específico para los siete IDs observados en el CSV:
+- Se debe reemplazar UUID_DE_TU_CUENTA por el UID de la cuenta propietaria.
+- Antes de actualizar exige encontrar exactamente siete filas que coincidan con los IDs, el UID indicado, consumed=true y una fecha local anterior a hoy.
+- Si el número no coincide, cancela la operación sin actualizar.
+- Actualiza exclusivamente consumed=false y consumed_at=NULL en esas siete filas de nutrition_meal_items.
+- No modifica nutrition_consumption_history, nutrition_meals, recetas, objetivos, preferencias, despensa/inventario ni filas de otras cuentas.
+- El SQL incluye una consulta final para revisar los siete estados.
+
+ORDEN DE IMPLEMENTACIÓN
+1. Ejecutar primero el SQL de reparación puntual en Supabase SQL Editor, después de sustituir el UID.
+2. Confirmar que los siete registros quedan con consumed=false y consumed_at=NULL.
+3. Publicar en GitHub los tres archivos de aplicación indicados en E95.2.5-INSTALACION-GITHUB.txt.
+4. Hacer recarga forzada para renovar el Service Worker.
+
+ALCANCE
+- Solo se modifican dos módulos específicos de Alimentación y el Service Worker en el código de aplicación.
+- No se modifica index.html, js/03-inline-script-03.js, Entrenamiento, Agenda, Calendario, autenticación ni navegación.
+- El historial histórico se conserva sin cambios.
+- La reparación de producción todavía debe ejecutarse por el usuario en su instancia de Supabase; no fue ejecutada desde este entorno.

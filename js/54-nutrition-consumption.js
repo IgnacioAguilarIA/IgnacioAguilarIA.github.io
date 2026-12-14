@@ -7,6 +7,8 @@
   let renderTimer=null;
   let activeDateKey='';
   const pendingFlushes=new Map();
+  const expiredResetFlushes=new Map();
+  const expiredResetBacklog=new Map();
   const itemSyncLocks=new Map();
   const loadVersions=new Map();
   let decorateVersion=0;
@@ -22,7 +24,20 @@
     const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Cordoba',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
     const map=Object.fromEntries(parts.map(p=>[p.type,p.value]));return `${map.year}-${map.month}-${map.day}`;
   }
-  function readFallback(itemId,userId=uid()){try{const raw=localStorage.getItem(fallbackKey(itemId,userId));if(raw==='1')return true;if(raw==='0'||!raw)return false;const [value,date]=raw.split('|');return value==='1'&&date===dateKeyInCordoba(new Date())}catch(_){return false}}
+  function readFallback(itemId,userId=uid()){
+    try{
+      const key=fallbackKey(itemId,userId);
+      const raw=localStorage.getItem(key);
+      if(raw==='0'||!raw)return false;
+      // Los valores heredados sin fecha no permiten distinguir el día del consumo.
+      // Se descartan para no resucitar un consumo de una jornada anterior.
+      if(raw==='1'){clearFallback(itemId,userId);return false;}
+      const [value,date]=raw.split('|');
+      if(value==='1'&&date===dateKeyInCordoba(new Date()))return true;
+      if(value==='1'&&date)clearFallback(itemId,userId);
+      return false;
+    }catch(_){return false}
+  }
   function writeFallback(itemId,value,userId=uid()){try{localStorage.setItem(fallbackKey(itemId,userId),`${value?'1':'0'}|${dateKeyInCordoba(new Date())}`)}catch(_){}}
   function clearFallback(itemId,userId=uid()){try{localStorage.removeItem(fallbackKey(itemId,userId))}catch(_){}}
   function readPending(userId=uid()){try{const v=JSON.parse(localStorage.getItem(queueKey(userId))||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{}}catch(_){return {}}}
@@ -73,6 +88,45 @@
     if(uid()===userId)notifySync('pending',navigator.onLine?'Cambio de consumo pendiente de sincronización.':'Sin conexión: el cambio quedó guardado en este dispositivo.',userId);
     return true;
   }
+  function rememberExpiredConsumption(item,userId=uid()){
+    if(!item?.id)return;
+    const owner=String(userId||'');
+    const key=`${owner}::${String(item.id)}`;
+    expiredResetBacklog.set(key,{userId:owner,itemId:String(item.id),mealId:String(item.meal_id||''),consumedAt:item.consumed_at||null});
+  }
+  async function flushExpiredConsumptionResets(){
+    const owner=uid();
+    const reset=window.AgendaNutritionData?.resetExpiredMealItemConsumption;
+    if(!navigator.onLine||owner==='guest'||typeof reset!=='function')return;
+    if(expiredResetFlushes.has(owner))return expiredResetFlushes.get(owner);
+    const task=(async()=>{
+      const entries=[...expiredResetBacklog.entries()].filter(([,entry])=>entry.userId===owner);
+      for(const [key,entry] of entries){
+        if(uid()!==owner)return;
+        try{
+          await withItemSyncLock(owner,entry.itemId,async()=>{
+            if(uid()!==owner)return;
+            const latest=expiredResetBacklog.get(key);
+            if(!latest||latest.consumedAt!==entry.consumedAt)return;
+            // Una acción local más reciente tiene prioridad. La cola normal la
+            // sincroniza; el restablecimiento vencido no debe pisarla.
+            if(readPending(owner)[entry.itemId])return;
+            const result=await reset(entry.itemId,entry.consumedAt,owner);
+            if(uid()!==owner)return;
+            if(result?.ok===false&&!result?.skipped)throw new Error('Supabase no confirmó el restablecimiento del consumo vencido.');
+            if(expiredResetBacklog.get(key)?.consumedAt===entry.consumedAt)expiredResetBacklog.delete(key);
+            if(result?.reset===true)reflectSyncedConsumption(owner,entry.itemId,{consumed:false,consumed_at:null});
+            else if(entry.mealId){invalidate(entry.mealId,owner);schedule();}
+          });
+        }catch(err){
+          if(uid()===owner)notifySync('warning',`Un consumo anterior sigue pendiente de restablecimiento y se reintentará: ${err?.message||'error de sincronización'}`,owner);
+        }
+      }
+    })();
+    expiredResetFlushes.set(owner,task);
+    try{return await task}finally{if(expiredResetFlushes.get(owner)===task)expiredResetFlushes.delete(owner)}
+  }
+
   async function flushPending(){
     const owner=uid();
     if(!navigator.onLine||owner==='guest'||!window.AgendaNutritionData?.setMealItemConsumed)return;
@@ -88,6 +142,24 @@
             // Read the latest value only after acquiring the per-item lock.
             const before=readPending(owner);const entry=before[id];
             if(!entry)return {state:'already-removed'};
+            // Una marca pendiente de ayer no puede reactivarse al recuperar conexión.
+            // Se restablece con una actualización condicional que conserva el historial.
+            if(entry.consumed&&(!entry.consumed_at||dateKeyInCordoba(entry.consumed_at)!==dateKeyInCordoba(new Date()))){
+              const reset=window.AgendaNutritionData?.resetExpiredMealItemConsumption;
+              if(typeof reset!=='function')throw new Error('No está disponible el restablecimiento seguro de consumos vencidos.');
+              const result=await reset(id,entry.consumed_at||null,owner);
+              if(result?.ok===false&&!result?.skipped)throw new Error('Supabase no confirmó el restablecimiento de una acción de consumo vencida.');
+              if(uid()!==owner)return {state:'account-changed'};
+              const after=readPending(owner);
+              if(!sameQueueEntry(after[id]||null,entry))return {state:'superseded'};
+              delete after[id];
+              if(!writePending(after,owner))throw new Error('El servidor restableció el consumo vencido, pero no se pudo actualizar la cola local.');
+              clearFallback(id,owner);
+              expiredResetBacklog.delete(`${owner}::${id}`);
+              if(result?.reset===true)reflectSyncedConsumption(owner,id,{consumed:false,consumed_at:null});
+              else if(entry.meal_id){invalidate(entry.meal_id,owner);schedule();}
+              return {state:'saved',entry:{...entry,consumed:false,consumed_at:null}};
+            }
             const actualQuantityG=entry.actual_quantity_g!==undefined&&Number.isFinite(Number(entry.actual_quantity_g))?Number(entry.actual_quantity_g):null;
             const result=await window.AgendaNutritionData.setMealItemConsumed(id,!!entry.consumed,entry.consumed_at,entry.queued_at,owner,actualQuantityG,entry.actual_food_override||null);
             if(result?.pantrySyncWarning)notifySync('warning',result.pantrySyncWarning,owner);
@@ -165,11 +237,20 @@
       const entry=cache.get(mapKey);
       if(entry?.promise)return entry.promise;
       const cached=Array.isArray(entry?.items)?entry.items:[];
-      let changed=false;const today=dateKeyInCordoba(new Date());
+      let changed=false;const today=dateKeyInCordoba(new Date());const pendingNow=readPending(owner);
       cached.forEach(item=>{
-        if(item.persisted&&item.consumed&&item.consumed_at&&dateKeyInCordoba(item.consumed_at)!==today){item.consumed=false;item.consumed_at=null;delete item.actual_consumed_quantity_g;delete item.actual_food_override;changed=true;}
+        if(item.__fallback){
+          const fallbackConsumed=readFallback(item.id,owner);
+          if(!!item.consumed!==fallbackConsumed){item.consumed=fallbackConsumed;item.consumed_at=null;changed=true;}
+        }
+        if(item.persisted&&item.consumed&&(!item.consumed_at||dateKeyInCordoba(item.consumed_at)!==today)){
+          if(!pendingNow[String(item.id)])rememberExpiredConsumption(item,owner);
+          item.consumed=false;item.consumed_at=null;delete item.actual_consumed_quantity_g;delete item.actual_food_override;delete item.consumption_history;changed=true;
+        }
       });
       if(changed)writeItemCache(mealId,cached,owner);
+      if(Object.keys(pendingNow).length)flushPending().catch(()=>{});
+      if(expiredResetBacklog.size)flushExpiredConsumptionResets().catch(()=>{});
       return cached;
     }
     const loadVersion=(loadVersions.get(mapKey)||0)+1;
@@ -192,6 +273,9 @@
           }
           const stamp=queued?(queued.consumed_at||null):(item.consumed_at||null);
           const sameDay=!!stamp&&dateKeyInCordoba(stamp)===dateKeyInCordoba(new Date());
+          if(item.persisted!==false&&item.consumed&&(!item.consumed_at||dateKeyInCordoba(item.consumed_at)!==dateKeyInCordoba(new Date()))&&!queued){
+            rememberExpiredConsumption(item,owner);
+          }
           const queuedToday=!!queued?.consumed&&sameDay;
           const serverToday=!!item.consumed&&sameDay;
           const consumed=queued?(queuedToday): (hasServerState?serverToday:readFallback(item.id,owner));
@@ -200,7 +284,9 @@
           const withActual=consumed&&Number.isFinite(actual)?{actual_consumed_quantity_g:actual}:{};
           const queuedHasOverride=!!queued&&Object.prototype.hasOwnProperty.call(queued,'actual_food_override');
           const actualFoodOverride=consumed?(queuedHasOverride?queued.actual_food_override:(cached?.actual_food_override||null)):null;
-          return {...item,...withActual,...(queuedHasOverride?{actual_food_override:actualFoodOverride||null,actual_food_override_pending:true}:(actualFoodOverride?{actual_food_override:actualFoodOverride}:{})),persisted:true,consumed,consumed_at:consumed?stamp:null};
+          const normalized={...item,...withActual,...(queuedHasOverride?{actual_food_override:actualFoodOverride||null,actual_food_override_pending:true}:(actualFoodOverride?{actual_food_override:actualFoodOverride}:{})),persisted:true,consumed,consumed_at:consumed?stamp:null};
+          if(!consumed){delete normalized.actual_consumed_quantity_g;delete normalized.actual_food_override;delete normalized.actual_food_override_pending;delete normalized.consumption_history;}
+          return normalized;
         });
         // Una respuesta online vacía es autoritativa: no resucitamos alimentos
         // que fueron eliminados y permanecen solo en una copia local antigua.
@@ -208,6 +294,7 @@
         if(isLatestLoad())cache.set(mapKey,{items});
         if(isLatestLoad()&&items.some(x=>x.persisted))writeItemCache(mealId,items,owner);
         if(uid()===owner&&Object.keys(pending).length)flushPending().catch(()=>{});
+        if(uid()===owner&&expiredResetBacklog.size)flushExpiredConsumptionResets().catch(()=>{});
         return items;
       }catch(err){
         console.warn('No se pudieron cargar los alimentos consumibles; se intenta usar la copia local:',err);
@@ -216,11 +303,17 @@
         let items=readItemCache(mealId,owner).map(item=>{
           const queued=pending[String(item.id)];const requested=queued?!!queued.consumed:!!item.consumed;
           const stamp=queued?(queued.consumed_at||null):(item.consumed_at||null);
-          const consumed=item.persisted?requested&&!!stamp&&dateKeyInCordoba(stamp)===today:requested;
-          return {...item,persisted:!!item.persisted,consumed,consumed_at:consumed?stamp:null};
+          if(item.persisted&&item.consumed&&(!item.consumed_at||dateKeyInCordoba(item.consumed_at)!==today)&&!queued)rememberExpiredConsumption(item,owner);
+          const consumed=item.persisted?requested&&!!stamp&&dateKeyInCordoba(stamp)===today:(queued?requested&&!!stamp&&dateKeyInCordoba(stamp)===today:(item.__fallback?readFallback(item.id,owner):requested));
+          const normalized={...item,persisted:!!item.persisted,consumed,consumed_at:consumed?stamp:null};
+          if(consumed&&queued?.actual_quantity_g!==undefined&&Number.isFinite(Number(queued.actual_quantity_g)))normalized.actual_consumed_quantity_g=Number(queued.actual_quantity_g);
+          if(consumed&&queued?.actual_food_override)normalized.actual_food_override=queued.actual_food_override;
+          if(!consumed){delete normalized.actual_consumed_quantity_g;delete normalized.actual_food_override;delete normalized.actual_food_override_pending;delete normalized.consumption_history;}
+          return normalized;
         });
         if(items.length){notifySync('pending','Mostrando los alimentos guardados en este dispositivo; falta confirmar la sincronización.',owner)}else{const fallback=makeFallbackItem(findMeal(mealId),owner);items=fallback?[fallback]:[];notifySync('warning','No se pudieron recuperar los alimentos detallados; se muestra el resumen de respaldo de la comida.',owner)}
         if(isLatestLoad())cache.set(mapKey,{items});
+        if(uid()===owner&&expiredResetBacklog.size)flushExpiredConsumptionResets().catch(()=>{});
         return items;
       }
     })();
@@ -543,15 +636,16 @@
       const queue=readPending(owner);(event.detail?.removedIds||[]).forEach(id=>{delete queue[String(id)];clearFallback(id,owner)});writePending(queue,owner);
       schedule();
     });
-    window.addEventListener('online',()=>{flushPending().catch(()=>{});cache.clear();schedule()});
+    window.addEventListener('online',()=>{flushPending().catch(()=>{});flushExpiredConsumptionResets().catch(()=>{});cache.clear();schedule()});
     window.addEventListener('offline',()=>notifySync('pending','Sin conexión: los cambios de consumo se conservarán localmente mientras sea posible.',uid()));
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine)flushPending().catch(()=>{})});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine){flushPending().catch(()=>{});flushExpiredConsumptionResets().catch(()=>{})}});
     if(window.sb?.auth?.onAuthStateChange&&!window.__agendaNutritionConsumptionAuthBound){window.__agendaNutritionConsumptionAuthBound=true;window.sb.auth.onAuthStateChange(()=>{cache.clear();setTimeout(schedule,0)})}
     activeDateKey=dateKeyInCordoba(new Date());
     setInterval(()=>{
       const today=dateKeyInCordoba(new Date());
       if(today!==activeDateKey){activeDateKey=today;cache.clear();schedule();}
       if(navigator.onLine&&Object.keys(readPending()).length)flushPending().catch(()=>{});
+      if(navigator.onLine&&expiredResetBacklog.size)flushExpiredConsumptionResets().catch(()=>{});
     },60000);
     document.addEventListener('agenda:nutrition-meal-items-restored',event=>{invalidate(event.detail?.mealId);schedule()});
     document.addEventListener('agenda:nutrition-meal-deleted',event=>{

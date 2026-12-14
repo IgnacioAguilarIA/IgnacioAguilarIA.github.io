@@ -1,0 +1,49 @@
+AGENDAFICH E95.2.5 — INSTALACIÓN Y REPARACIÓN DE CUENTA
+
+BASE
+E95.2.5 parte directamente del proyecto completo E95.2.4. La cuenta probada con el CSV de diagnóstico mostró siete estados de consumo anteriores todavía activos en nutrition_meal_items. Esta entrega corrige la persistencia para que el problema no vuelva a quedar guardado.
+
+ORDEN IMPORTANTE: PRIMERO SUPABASE, DESPUÉS GITHUB
+
+PASO 1 — REPARAR LOS SIETE ESTADOS ACTUALES
+1. Abrí Supabase → SQL Editor.
+2. Descargá y abrí E95.2.5-REPARACION-SUPABASE-7-CONSUMOS-VENCIDOS.sql.
+3. En Authentication → Users, copiá el UID de la cuenta que generó el diagnóstico.
+4. Reemplazá la única aparición de UUID_DE_TU_CUENTA por ese UID. Conservá las comillas simples alrededor del UUID.
+5. Ejecutá el archivo SQL completo.
+6. La operación solo se ejecuta si encuentra exactamente los siete IDs del diagnóstico, pertenecientes al UID indicado y todavía consumidos con fecha local anterior a hoy. Si el conteo cambió, el script cancela la actualización por seguridad.
+7. Revisá el resultado final: los siete registros deben mostrar consumed=false y consumed_at=NULL.
+
+IMPORTANTE
+- Ejecutá este SQL ANTES de publicar E95.2.5. Una vez que la nueva versión esté desplegada, la aplicación podrá restablecer automáticamente esos registros; en ese caso, el SQL de una sola vez dejará de encontrar siete filas y se cancelará de forma segura.
+- No edites ni elimines los IDs de la lista.
+- El SQL no elimina historial ni datos de otras cuentas.
+- Si Supabase informa que no encontró exactamente siete filas, no intentes quitar la validación: compartí el error/resultado para revisar el estado real antes de continuar.
+
+PASO 2 — PUBLICAR EL PARCHE EN GITHUB
+Descargá AgendaFICH_Parche_GitHub_E95_2_5.zip, descomprimilo y reemplazá únicamente estos archivos, respetando las rutas:
+1. js/49-nutrition-persistence.js
+2. js/54-nutrition-consumption.js
+3. sw.js
+
+No reemplaces index.html ni archivos de Entrenamiento, Agenda, Calendario, autenticación o navegación. No hace falta subir las pruebas ni la documentación para que funcione el parche.
+
+PASO 3 — ACTUALIZAR EL NAVEGADOR
+1. Esperá a que GitHub Pages publique los tres archivos.
+2. Abrí la aplicación y hacé Ctrl + Shift + R.
+3. Si la pestaña conserva el Service Worker anterior, cerrala y volvé a abrir la aplicación.
+
+PRUEBAS MANUALES
+1. En Alimentación, los alimentos cuya marca estaba vencida deben aparecer pendientes.
+2. El resumen de macros de hoy debe comenzar sin sumar consumos de días anteriores.
+3. Marcá un alimento como consumido hoy y comprobá que únicamente sus macros del día actual se agreguen.
+4. Volvé a consultar el historial de los días 13, 10 y 07/12: sus registros anteriores deben seguir conservados.
+5. Comprobá que al cambiar de fecha y al recuperar conexión no vuelvan a aparecer los consumos antiguos.
+
+ARCHIVOS DE APOYO
+- E95.2.5-CAMBIOS.txt: explicación técnica.
+- E95.2.5-VALIDACION.txt: pruebas realizadas.
+- docs/E95.2.5-REPARACION-SUPABASE-7-CONSUMOS-VENCIDOS.sql: reparación puntual de la cuenta.
+
+LIMITACIÓN DE VALIDACIÓN
+La batería automatizada y las verificaciones estáticas se ejecutaron localmente. La reparación SQL no se ejecutó desde este entorno porque no hay conexión autorizada a tu instancia de Supabase. La ejecución en producción y las comprobaciones manuales deben confirmarse en tu proyecto.

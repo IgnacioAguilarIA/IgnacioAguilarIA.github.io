@@ -1,0 +1,15 @@
+AGENDAFICH E95.2.5
+Restablecimiento persistente de consumos diarios vencidos en Alimentación.
+
+Base directa: E95.2.4.
+
+El diagnóstico real de Supabase encontró siete filas de nutrition_meal_items aún marcadas como consumed=true aunque consumed_at correspondía a días anteriores. E95.2.5 persiste el reinicio de esos estados de forma condicional y evita reenviar acciones pendientes de una jornada anterior.
+
+Para los siete registros ya existentes, ejecutar una sola vez el SQL puntual con el UID correcto ANTES de publicar el parche. La operación cancela sin cambios si no encuentra exactamente los siete registros esperados.
+
+Para publicar en GitHub, reemplazar solamente:
+- js/49-nutrition-persistence.js
+- js/54-nutrition-consumption.js
+- sw.js
+
+No se borra nutrition_consumption_history ni se modifican Entrenamiento, Agenda, Calendario, autenticación o navegación. Ver E95.2.5-INSTALACION-GITHUB.txt y E95.2.5-VALIDACION.txt.

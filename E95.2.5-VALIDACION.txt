@@ -1,0 +1,49 @@
+AGENDAFICH E95.2.5 — INFORME DE VALIDACIÓN
+
+PRUEBAS NUEVAS DEL RESTABLECIMIENTO PERSISTENTE
+8/8 aprobadas:
+- Un estado consumido de una jornada anterior se normaliza visualmente y dispara la actualización persistente.
+- Un consumo con marca de la fecha actual no se restablece.
+- Si falla la red, el reinicio queda pendiente y se reintenta al recargar/cargar.
+- Una acción pendiente vieja no vuelve a enviarse como consumed=true.
+- Una acción pendiente actual sigue usando el flujo normal.
+- La actualización de Supabase apunta solo a nutrition_meal_items.
+- La condición incluye id, user_id, consumed=true y consumed_at exacto (o NULL).
+- El método de reinicio no llama al flujo que modifica historial o despensa.
+
+PRUEBAS DIRIGIDAS
+19/19 aprobadas en:
+- tests/nutrition-expired-consumption-reset-e95-2-5.test.cjs
+- tests/nutrition-day-rollover-e95-2-4.test.cjs
+- tests/nutrition-sync-hardening-d1.test.cjs
+
+BATERÍA COMPLETA
+Comando: node --test tests/*.test.cjs
+- E95.2.5: 579 pruebas ejecutadas, 576 aprobadas y 3 fallidas.
+- Ejecutada la misma batería sobre la base E95.2.4: 571 pruebas ejecutadas, 568 aprobadas y las mismas 3 fallidas.
+Las tres fallidas preexistentes son:
+1. «E93 actualizar grupo conserva IDs existentes y elimina alimentos quitados».
+2. «E93 permite eliminar una comida adicional completa sin afectar comidas planificadas».
+3. «la eliminación falla de forma segura si Supabase no reconoce la RPC de reversión».
+No apareció ninguna falla adicional respecto de la base.
+
+SINTAXIS
+- 107/107 archivos JavaScript pasan node --check.
+- sw.js pasa node --check.
+
+VALIDACIÓN SQL ESTÁTICA
+- python tests/test_e87_3_sql_static.py: 15/15 controles aprobados.
+- El SQL puntual fue revisado para comprobar el UID obligatorio, el conjunto de siete IDs, la validación previa del conteo, las condiciones de actualización y el alcance exclusivo de nutrition_meal_items.
+- El SQL de reparación no se ejecutó contra producción desde este entorno.
+
+INTEGRIDAD Y ALCANCE
+- Se mantiene la estructura y el contenido completo de la base E95.2.4 salvo los cambios listados en E95.2.5-ARCHIVOS-MODIFICADOS-AGREGADOS.csv.
+- No se modificó index.html.
+- No se modificaron archivos de Entrenamiento, Agenda, Calendario, autenticación ni navegación.
+- Los datos de nutrition_consumption_history no se borran ni actualizan.
+- La actualización automática se restringe al UID actual y a la marca exacta que se había leído; una acción más nueva no debe ser pisada.
+
+LIMITACIONES
+- Las pruebas automatizadas usan mocks/simulaciones; no prueban las cuentas reales de Supabase.
+- El usuario debe ejecutar el SQL puntual antes de desplegar E95.2.5 y confirmar el resultado de las siete filas.
+- Después de publicar el parche, comprobar el comportamiento en el sitio real con la cuenta afectada.
