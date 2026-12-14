@@ -1,0 +1,46 @@
+AGENDAFICH E95.2.4 — INFORME DE VALIDACIÓN
+
+PRUEBAS NUEVAS DE CAMBIO DE DÍA
+10/10 aprobadas:
+- Un alimento marcado ayer no suma macros en el resumen de hoy.
+- El consumo registrado hoy sí suma sus macros reales.
+- Una acción pendiente de ayer no revive el consumo del servidor.
+- Una anulación pendiente de hoy prevalece sobre el booleano del servidor.
+- El historial anterior no se mezcla con consumos ni adicionales de hoy.
+- Los respaldos locales solo cuentan si contienen la fecha local actual.
+- La caché local sin conexión también descarta cantidades consumidas y sustituciones de días anteriores.
+- La actualización automática de fecha respeta otro día seleccionado.
+- La app avanza al nuevo día al cambiar la fecha mientras sigue abierta.
+- Los módulos de botones y resumen comparten el criterio de fecha.
+
+BATERÍA COMPLETA DE NODE
+Comando: node --test tests/*.test.cjs
+- 571 pruebas ejecutadas.
+- 568 aprobadas.
+- 3 fallidas.
+
+Las tres fallidas son las mismas pruebas históricas de E93 que ya fallaban en E95.2.2 y E95.2.3:
+1. «E93 actualizar grupo conserva IDs existentes y elimina alimentos quitados».
+2. «E93 permite eliminar una comida adicional completa sin afectar comidas planificadas».
+3. «la eliminación falla de forma segura si Supabase no reconoce la RPC de reversión».
+No se agregó ninguna nueva falla en esta entrega.
+
+SINTAXIS
+- 107/107 archivos JavaScript pasan node --check.
+- sw.js pasa node --check.
+
+VALIDACIÓN SQL ESTÁTICA
+- python tests/test_e87_3_sql_static.py: 15/15 controles aprobados.
+- No se generó ni requiere una migración SQL.
+
+INTEGRIDAD
+- Se conserva el conjunto previo de archivos protegidos y se agregan a la protección js/54-nutrition-consumption.js, js/55-nutrition-live-summary.js y el nuevo test de cambio de día.
+- Los archivos de Entrenamiento no se modificaron.
+- No se modificaron index.html, js/03-inline-script-03.js ni los controladores generales.
+- El manifiesto E95.2.4-PROTEGIDOS.sha256 contiene 307 rutas.
+- El manifiesto E95.2.4-ENTREGA-INTEGRIDAD.sha256 permite verificar el contenido completo del paquete.
+
+ALCANCE Y LIMITACIONES
+- No se conectó a la instancia real de Supabase ni se modificaron registros de producción.
+- La batería automatizada valida reglas de fecha, prioridad de cambios pendientes, cálculo del resumen y reinicio al cambiar la fecha en un entorno controlado.
+- Después de publicar, realizar las pruebas manuales indicadas en E95.2.4-INSTALACION-GITHUB.txt.

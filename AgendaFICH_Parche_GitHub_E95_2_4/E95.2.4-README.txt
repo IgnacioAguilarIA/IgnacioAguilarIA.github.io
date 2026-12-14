@@ -1,0 +1,15 @@
+AGENDAFICH E95.2.4
+Reinicio diario del consumo y corrección del resumen de macros.
+
+Base directa: E95.2.3.
+
+El resumen de macros ahora comprueba la fecha local de consumed_at antes de contar un alimento como consumido. Las acciones pendientes, el historial por alimento y los alimentos adicionales también se limitan al día que corresponde. Al cambiar la fecha mientras la app sigue abierta, el resumen se refresca y avanza al nuevo día si el usuario estaba siguiendo el día actual.
+
+Los registros históricos se conservan. No se ejecuta SQL ni se modifica el esquema de Supabase.
+
+Para publicar en GitHub Pages, reemplazar solamente:
+- js/54-nutrition-consumption.js
+- js/55-nutrition-live-summary.js
+- sw.js
+
+Ver E95.2.4-INSTALACION-GITHUB.txt y E95.2.4-VALIDACION.txt.

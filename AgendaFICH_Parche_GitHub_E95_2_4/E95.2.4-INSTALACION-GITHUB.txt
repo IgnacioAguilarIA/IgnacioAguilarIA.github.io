@@ -1,0 +1,37 @@
+AGENDAFICH E95.2.4 — INSTALACIÓN DEL PARCHE EN GITHUB
+
+BASE
+El parche está preparado para aplicarse sobre E95.2.3, que es la versión que se confirmó manualmente como funcional.
+
+ARCHIVOS QUE TENÉS QUE REEMPLAZAR
+1. js/54-nutrition-consumption.js
+2. js/55-nutrition-live-summary.js
+3. sw.js
+
+INSTRUCCIONES
+1. Descargá AgendaFICH_Parche_GitHub_E95_2_4.zip.
+2. Descomprimilo en tu computadora.
+3. En GitHub, abrí el repositorio de AgendaFICH.
+4. Reemplazá cada uno de los tres archivos en la misma ruta indicada arriba. No cambies los nombres.
+5. Guardá los cambios y esperá a que GitHub Pages publique la actualización.
+6. Abrí la aplicación y hacé una recarga forzada (Ctrl + Shift + R). Si el navegador conserva una pestaña antigua, cerrala y volvé a abrir la página para que tome el nuevo Service Worker.
+
+NO HACER
+- No reemplazar el proyecto completo si solo querés aplicar este arreglo.
+- No ejecutar SQL.
+- No borrar nutrition_consumption_history.
+- No modificar ni reemplazar archivos de Entrenamiento.
+
+PRUEBAS MANUALES RECOMENDADAS
+1. En Alimentación, marcá un alimento como consumido y verificá que los macros suban.
+2. Al iniciar una jornada nueva, comprobá que los alimentos del plan figuren como pendientes y que los macros consumidos comiencen en cero.
+3. Marcá un alimento de ese nuevo día y comprobá que solo se sumen sus macros reales.
+4. Revisá el historial: el consumo del día anterior debe seguir apareciendo en su fecha histórica, pero no debe sumarse al resumen de hoy.
+5. Dejá la aplicación abierta al cambio de fecha o volvé a una pestaña suspendida: el resumen debe actualizarse; si estabas en el día actual, debe seleccionar el nuevo día.
+6. Comprobá también un alimento adicional registrado en un día anterior: no debe sumarse al total del nuevo día.
+
+NOTA SOBRE EL HISTORIAL
+Los consumos anteriores no se borran. Se conservan en el historial de consumo. Lo que se reinicia automáticamente es el estado del consumo diario y el resumen de macros del día actual.
+
+VALIDACIÓN TÉCNICA
+La validación local completa está en E95.2.4-VALIDACION.txt. Las pruebas simuladas no reemplazan la comprobación manual en el sitio publicado con tu cuenta real.
