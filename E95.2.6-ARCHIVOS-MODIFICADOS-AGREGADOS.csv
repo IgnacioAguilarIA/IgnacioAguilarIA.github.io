@@ -1,0 +1,9 @@
+accion,archivo,proposito,instruccion
+MODIFICADO,index.html,"Actualiza exclusivamente las URLs versionadas de js/54 y js/55 para obligar a cargar la corrección.",GitHub: reemplazar en raíz
+MODIFICADO,js/54-nutrition-consumption.js,"Comprueba rollover al volver a foco/visibilidad/pageshow; invalida caché y fuerza lectura/decoración; conserva reintentos.",GitHub: reemplazar
+MODIFICADO,js/55-nutrition-live-summary.js,"Aísla caché por fecha, invalida antes del cálculo y descarta eventos tardíos de consumo con fecha vencida.",GitHub: reemplazar
+MODIFICADO,sw.js,"Renueva versión de caché del Service Worker.",GitHub: reemplazar
+MODIFICADO,tests/nutrition-calculation-integrity-e23.test.cjs,"Actualiza expectativa de URL cache-busting del resumen.",Solo proyecto completo
+MODIFICADO,tests/nutrition-integral-opt-in-e95.test.cjs,"Actualiza expectativas de URLs y Service Worker.",Solo proyecto completo
+MODIFICADO,tests/nutrition-substitution-pantry-e94.test.cjs,"Actualiza expectativa de URL cache-busting del módulo de consumo.",Solo proyecto completo
+AGREGADO,tests/nutrition-weekly-date-isolation-e95-2-6.test.cjs,"Cinco pruebas para rollover semanal, datos del lunes anterior y eventos tardíos.",Solo proyecto completo

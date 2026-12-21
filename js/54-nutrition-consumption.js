@@ -581,6 +581,26 @@
     }
   }
 
+  function checkDateRollover(){
+    const today=dateKeyInCordoba(new Date());
+    if(!today)return false;
+    if(!activeDateKey){activeDateKey=today;return false;}
+    if(today===activeDateKey)return false;
+    activeDateKey=today;
+    // Descarta la caché del estado de consumo al cambiar de fecha calendario,
+    // incluso cuando el día semanal vuelve a repetirse siete días después.
+    cache.clear();
+    schedule(true);
+    return true;
+  }
+  function handleAppResume(){
+    checkDateRollover();
+    if(navigator.onLine){
+      flushPending().catch(()=>{});
+      flushExpiredConsumptionResets().catch(()=>{});
+    }
+  }
+
   function schedule(forceRefresh=false){
     // A normal DOM mutation must not downgrade a server-forced refresh that was
     // queued by agenda:nutrition-meals-loaded moments earlier.
@@ -636,14 +656,15 @@
       const queue=readPending(owner);(event.detail?.removedIds||[]).forEach(id=>{delete queue[String(id)];clearFallback(id,owner)});writePending(queue,owner);
       schedule();
     });
-    window.addEventListener('online',()=>{flushPending().catch(()=>{});flushExpiredConsumptionResets().catch(()=>{});cache.clear();schedule()});
+    window.addEventListener('online',()=>{cache.clear();schedule(true);handleAppResume()});
     window.addEventListener('offline',()=>notifySync('pending','Sin conexión: los cambios de consumo se conservarán localmente mientras sea posible.',uid()));
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine){flushPending().catch(()=>{});flushExpiredConsumptionResets().catch(()=>{})}});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)handleAppResume()});
+    window.addEventListener('focus',handleAppResume);
+    window.addEventListener('pageshow',handleAppResume);
     if(window.sb?.auth?.onAuthStateChange&&!window.__agendaNutritionConsumptionAuthBound){window.__agendaNutritionConsumptionAuthBound=true;window.sb.auth.onAuthStateChange(()=>{cache.clear();setTimeout(schedule,0)})}
     activeDateKey=dateKeyInCordoba(new Date());
     setInterval(()=>{
-      const today=dateKeyInCordoba(new Date());
-      if(today!==activeDateKey){activeDateKey=today;cache.clear();schedule();}
+      checkDateRollover();
       if(navigator.onLine&&Object.keys(readPending()).length)flushPending().catch(()=>{});
       if(navigator.onLine&&expiredResetBacklog.size)flushExpiredConsumptionResets().catch(()=>{});
     },60000);

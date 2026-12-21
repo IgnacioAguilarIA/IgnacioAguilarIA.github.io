@@ -12,10 +12,17 @@
   let refreshTimer=null;
   let refreshing=false;
   let additionalHistoryRows=[];
+  let activeDateKey='';
 
   function mealsForDay(day){
     const list=(typeof nutritionMeals!=='undefined'&&Array.isArray(nutritionMeals))?nutritionMeals:[];
     return list.filter(m=>Number(m.day)===Number(day));
+  }
+  // La planificación se repite por día de semana, pero el consumo es diario.
+  // La caché del resumen debe pertenecer a una fecha calendario concreta:
+  // el lunes siguiente nunca puede reutilizar la caché del lunes anterior.
+  function summaryCacheKey(mealId,dateKey=activeDateKey){
+    return `${String(dateKey||'no-date')}::${String(mealId)}`;
   }
   function num(v){const n=Number(v);return Number.isFinite(n)?n:0}
   function grams(item){return window.AgendaNutritionData?.weightInGrams?window.AgendaNutritionData.weightInGrams(item):((String(item?.unit||'g')==='g')?Math.max(0,num(item?.quantity)):null)}
@@ -38,16 +45,60 @@
   function mergeFlags(target,source){MACRO_KEYS.forEach(key=>{target[key]=!!target[key]||!!source?.[key]})}
   function formatMetric(value,key,unit,incomplete){return incomplete?.[key]?'Datos incompletos':fmt(value,unit)}
   function uid(){return (typeof currentUser!=='undefined'&&currentUser?.id)||'guest'}
-  function readFallback(itemId){try{return localStorage.getItem(`agendaNutritionConsumed:${uid()}:${String(itemId)}`)==='1'}catch(_){return false}}
+  function dateKeyInCordoba(value=new Date()){
+    const date=value instanceof Date?value:new Date(value);if(!Number.isFinite(date.getTime()))return '';
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Cordoba',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+    const map=Object.fromEntries(parts.map(part=>[part.type,part.value]));return `${map.year}-${map.month}-${map.day}`;
+  }
+  function isSameLocalDay(value,reference=new Date()){
+    return !!value&&dateKeyInCordoba(value)!==''&&dateKeyInCordoba(value)===dateKeyInCordoba(reference);
+  }
+  function readFallback(itemId,reference=new Date()){
+    try{
+      const key=`agendaNutritionConsumed:${uid()}:${String(itemId)}`;
+      const raw=localStorage.getItem(key);
+      if(raw==='0'||!raw)return false;
+      // Un valor heredado sin fecha es ambiguo: no puede contar como consumo de hoy.
+      if(raw==='1'){localStorage.removeItem(key);return false;}
+      const [value,date]=raw.split('|');
+      if(value==='1'&&date===dateKeyInCordoba(reference))return true;
+      if(value==='1'&&date)localStorage.removeItem(key);
+      return false;
+    }catch(_){return false}
+  }
   function clearFallback(itemId){try{localStorage.removeItem(`agendaNutritionConsumed:${uid()}:${String(itemId)}`)}catch(_){ }}
+  function resolveConsumedState(item,pending=null,reference=new Date()){
+    if(pending&&typeof pending.consumed==='boolean')return !!pending.consumed&&isSameLocalDay(pending.consumed_at,reference);
+    if(typeof item?.consumed==='boolean')return !!item.consumed&&isSameLocalDay(item.consumed_at,reference);
+    return readFallback(item?.id,reference);
+  }
+  function weekdayIndexForDateKey(key){
+    const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key||''));if(!match)return NaN;
+    const weekday=new Date(Date.UTC(Number(match[1]),Number(match[2])-1,Number(match[3]))).getUTCDay();
+    return (weekday+6)%7;
+  }
   function readPendingConsumption(){
     try{const value=JSON.parse(localStorage.getItem(`agendaNutritionPendingConsumption:${uid()}`)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}
     catch(_){return {}}
   }
   function consumedValue(item){
-    // Si Supabase devolvió el booleano, ese valor es la fuente de verdad.
-    // localStorage se usa únicamente para registros antiguos que no tienen el campo.
+    // Los elementos que llegan a este cálculo ya deben estar normalizados por
+    // la carga diaria o por normalizeConsumptionEventItem().
     return typeof item?.consumed==='boolean'?item.consumed:readFallback(item?.id);
+  }
+  function normalizeConsumptionEventItem(item,reference=new Date()){
+    const normalized={...(item||{})};
+    // Los eventos pueden llegar tarde desde la caché/persistencia. Nunca se
+    // acepta un true cuyo consumed_at pertenezca a otro día calendario.
+    if(normalized.consumed&& !isSameLocalDay(normalized.consumed_at,reference)){
+      normalized.consumed=false;
+      normalized.consumed_at=null;
+      delete normalized.actual_consumed_quantity_g;
+      delete normalized.actual_food_override;
+      delete normalized.actual_food_override_pending;
+      delete normalized.consumption_history;
+    }
+    return normalized;
   }
 
   // Comidas antiguas guardadas solo con macros manuales. Se representan como
@@ -137,24 +188,32 @@
     return Number.isInteger(todayIndex)&&Number(day)===todayIndex;
   }
   function dayTotals(day=activeDay){
+    // Se comprueba la fecha en el propio cálculo, no solo en el temporizador.
+    // Esto cubre pestañas suspendidas, equipos reanudados y lunes separados
+    // por siete días: los totales viejos se invalidan antes de mostrarse.
+    if(activeDateKey&&dateKeyInCordoba(new Date())!==activeDateKey)checkDateRollover();
     const totals=emptyTotals();
+    const currentDate=dateKeyInCordoba(new Date());
+    const cacheBelongsToToday=!!activeDateKey&&activeDateKey===currentDate;
     mealsForDay(day).forEach(meal=>{
-      const items=cache.get(String(meal.id));
+      const items=cache.get(summaryCacheKey(meal.id));
       if(!Array.isArray(items))return;
       const mt=itemTotals(items);
       MACRO_KEYS.forEach(key=>{
         totals.planned[key]+=mt.planned[key];
-        totals.consumed[key]+=mt.consumed[key];
+        // No se reutilizan consumos de una fecha anterior, aunque la comida
+        // pertenezca al mismo día semanal y conserve el mismo identificador.
+        if(cacheBelongsToToday)totals.consumed[key]+=mt.consumed[key];
       });
       mergeFlags(totals.plannedIncomplete,mt.plannedIncomplete);
-      mergeFlags(totals.consumedIncomplete,mt.consumedIncomplete);
+      if(cacheBelongsToToday)mergeFlags(totals.consumedIncomplete,mt.consumedIncomplete);
       totals.foodTotal+=mt.foodTotal;
-      totals.foodConsumed+=mt.foodConsumed;
+      if(cacheBelongsToToday)totals.foodConsumed+=mt.foodConsumed;
       totals.unconvertible+=mt.unconvertible;
     });
-    // Los adicionales se registran con la fecha local de hoy. No deben
-    // aparecer en el resumen al consultar otro día de la planificación semanal.
-    const extras=isCurrentPlanDay(day)?additionalHistoryTotals(additionalHistoryRows):{macros:emptyMacros(),incomplete:emptyFlags(),count:0};
+    // Los adicionales y los consumos planificados pertenecen a la fecha actual,
+    // no al patrón semanal ni a otra fecha con el mismo día de semana.
+    const extras=cacheBelongsToToday&&isCurrentPlanDay(day)?additionalHistoryTotals(additionalHistoryRows):{macros:emptyMacros(),incomplete:emptyFlags(),count:0};
     MACRO_KEYS.forEach(key=>{totals.consumed[key]+=extras.macros[key]});
     mergeFlags(totals.consumedIncomplete,extras.incomplete);
     totals.additionalCount=extras.count;
@@ -239,11 +298,14 @@
     const d=Number(day);
     activeDay=d;
     const token=++refreshSeq;
+    const loadedAt=new Date();
+    const loadedDateKey=dateKeyInCordoba(loadedAt);
     refreshing=true;render(d);
     const meals=mealsForDay(d);
     const historyPromise=window.AgendaNutritionData?.loadConsumptionHistory
       ?window.AgendaNutritionData.loadConsumptionHistory(1).catch(()=>[])
       :Promise.resolve([]);
+    const pendingByItem=readPendingConsumption();
     await Promise.all(meals.map(async meal=>{
       if(!meal?.id)return;
       try{
@@ -252,24 +314,29 @@
         let items=(Array.isArray(raw)?raw:[]).map(item=>{
           const hasServerState=typeof item.consumed==='boolean';
           if(hasServerState)clearFallback(item.id);
-          return {...item,consumed:hasServerState?item.consumed:readFallback(item.id),consumed_at:item.consumed_at||null};
+          const pending=pendingByItem[String(item.id)];
+          const consumed=resolveConsumedState(item,pending,loadedAt);
+          const stamp=pending?.consumed?pending.consumed_at:item.consumed_at;
+          return {...item,consumed,consumed_at:consumed?(stamp||null):null};
         });
         if(!items.length){const fallback=fallbackItem(meal);if(fallback)items=[fallback]}
-        cache.set(String(meal.id),items);
+        cache.set(summaryCacheKey(meal.id,loadedDateKey),items);
       }catch(_){
         if(token!==refreshSeq)return;
         const fallback=fallbackItem(meal);
-        cache.set(String(meal.id),fallback?[fallback]:[]);
+        cache.set(summaryCacheKey(meal.id,loadedDateKey),fallback?[fallback]:[]);
       }
     }));
     if(token!==refreshSeq)return;
     const historyRows=await historyPromise;
     if(token!==refreshSeq)return;
-    additionalHistoryRows=(Array.isArray(historyRows)?historyRows:[]).filter(isAdditionalHistory);
-    const historyByItem=new Map((Array.isArray(historyRows)?historyRows:[]).filter(row=>row?.meal_item_id&&!isAdditionalHistory(row)).map(row=>[String(row.meal_item_id),row]));
-    const pendingByItem=readPendingConsumption();
+    // Una consulta que cruza la medianoche no debe publicar totales del día que terminó.
+    if(dateKeyInCordoba(new Date())!==loadedDateKey||activeDateKey!==loadedDateKey){checkDateRollover();return;}
+    const today=loadedDateKey;
+    additionalHistoryRows=(Array.isArray(historyRows)?historyRows:[]).filter(row=>isAdditionalHistory(row)&&String(row?.consumed_date||'')===today);
+    const historyByItem=new Map((Array.isArray(historyRows)?historyRows:[]).filter(row=>row?.meal_item_id&&!isAdditionalHistory(row)&&String(row?.consumed_date||'')===today).map(row=>[String(row.meal_item_id),row]));
     meals.forEach(meal=>{
-      const items=cache.get(String(meal.id));
+      const items=cache.get(summaryCacheKey(meal.id,loadedDateKey));
       if(!Array.isArray(items))return;
       items.forEach(item=>{
         const history=historyByItem.get(String(item.id));
@@ -287,8 +354,8 @@
         }else if(!item.consumed){delete item.consumption_history;delete item.actual_consumed_quantity_g;}
       });
     });
-    const activeIds=new Set(meals.map(m=>String(m.id)));
-    [...cache.keys()].forEach(id=>{if(!activeIds.has(id))cache.delete(id)});
+    const activeIds=new Set(meals.map(m=>summaryCacheKey(m.id,loadedDateKey)));
+    [...cache.keys()].forEach(key=>{if(key.startsWith(`${loadedDateKey}::`)&&!activeIds.has(key))cache.delete(key)});
     refreshing=false;render(d);
   }
 
@@ -299,11 +366,13 @@
   }
 
   function applyConsumptionChange(detail){
+    if(activeDateKey&&dateKeyInCordoba(new Date())!==activeDateKey){checkDateRollover();return;}
     const mealId=String(detail?.mealId||'');
     if(!mealId)return;
-    const current=Array.isArray(cache.get(mealId))?[...cache.get(mealId)]:[];
+    const key=summaryCacheKey(mealId);
+    const current=Array.isArray(cache.get(key))?[...cache.get(key)]:[];
     if(detail.bulk&&Array.isArray(detail.items)){
-      const byId=new Map(detail.items.map(item=>[String(item.id),item]));
+      const byId=new Map(detail.items.map(item=>{const normalized=normalizeConsumptionEventItem(item);return [String(normalized.id),normalized]}));
       const merged=current.map(item=>{
         if(!byId.has(String(item.id)))return item;
         const incoming=byId.get(String(item.id));const next={...item,...incoming};
@@ -312,23 +381,45 @@
         return next;
       });
       // Si el resumen aún no tenía la comida en caché, el evento incluye todos sus alimentos.
-      detail.items.forEach(item=>{if(!merged.some(existing=>String(existing.id)===String(item.id)))merged.push({...item})});
-      cache.set(mealId,merged);
+      detail.items.forEach(item=>{const normalized=normalizeConsumptionEventItem(item);if(!merged.some(existing=>String(existing.id)===String(normalized.id)))merged.push(normalized)});
+      cache.set(key,merged);
     }else if(detail.item){
-      const item=detail.item;
+      const item=normalizeConsumptionEventItem(detail.item);
       const idx=current.findIndex(existing=>String(existing.id)===String(item.id));
       if(idx>=0){current[idx]={...current[idx],...item};if(item.actual_consumed_quantity_g!==undefined||!item.consumed)delete current[idx].consumption_history;if(!item.consumed)delete current[idx].actual_consumed_quantity_g;}else current.push({...item});
-      cache.set(mealId,current);
+      cache.set(key,current);
     }
     refreshing=false;render(activeDay);
   }
 
   function onMealsChanged(){schedule(typeof nutritionDay!=='undefined'?nutritionDay:activeDay)}
-  function onMealDeleted(event){const id=String(event.detail?.mealId||'');if(id)cache.delete(id);render(activeDay)}
+  function onMealDeleted(event){const id=String(event.detail?.mealId||'');if(id){for(const key of [...cache.keys()])if(key.endsWith(`::${id}`))cache.delete(key);}render(activeDay)}
+  function checkDateRollover(){
+    const today=dateKeyInCordoba(new Date());
+    if(!today)return;
+    if(!activeDateKey){activeDateKey=today;return;}
+    if(today===activeDateKey)return;
+    const previousWeekday=weekdayIndexForDateKey(activeDateKey);
+    const currentWeekday=weekdayIndexForDateKey(today);
+    const wasFollowingToday=Number(activeDay)===previousWeekday;
+    activeDateKey=today;
+    cache.clear();
+    additionalHistoryRows=[];
+    refreshing=false;
+    // Si el usuario estaba viendo el día actual, avanzamos al nuevo día local.
+    // Si estaba consultando otro día de la semana, respetamos su selección.
+    if(wasFollowingToday&&Number.isInteger(currentWeekday)&&typeof selectNutritionDay==='function'){
+      Promise.resolve(selectNutritionDay(currentWeekday)).catch(()=>schedule(activeDay));
+    }else schedule(activeDay);
+  }
 
   function init(){
     const day=typeof nutritionDay!=='undefined'?Number(nutritionDay):0;
-    activeDay=day;render(day);schedule(day);
+    activeDay=day;activeDateKey=dateKeyInCordoba(new Date());render(day);schedule(day);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDateRollover()});
+    window.addEventListener?.('focus',checkDateRollover);
+    window.addEventListener?.('pageshow',checkDateRollover);
+    setInterval(checkDateRollover,60000);
     // Redirige las llamadas del núcleo a la versión basada en alimentos consumidos.
     window.renderNutritionGoals=function(){
       const selected=typeof nutritionDay!=='undefined'?Number(nutritionDay):activeDay;
@@ -349,7 +440,7 @@
     document.addEventListener('agenda:nutrition-additional-consumption-changed',()=>{loadDay(activeDay).catch(()=>{})});
   }
 
-  window.AgendaNutritionLiveSummaryMath={itemTotals,formatMetric,missingMetrics,isAdditionalHistory,additionalHistoryTotals,isCurrentPlanDay};
+  window.AgendaNutritionLiveSummaryMath={itemTotals,formatMetric,missingMetrics,isAdditionalHistory,additionalHistoryTotals,isCurrentPlanDay,dateKeyInCordoba,isSameLocalDay,readFallback,resolveConsumedState,weekdayIndexForDateKey,summaryCacheKey,normalizeConsumptionEventItem};
   window.AgendaNutritionLiveSummary={
     refresh:()=>schedule(typeof nutritionDay!=='undefined'?nutritionDay:activeDay),
     getConsumedTotals:(day=activeDay)=>{const t=dayTotals(day);return {...t.consumed,incomplete:{...t.consumedIncomplete},foodTotal:t.foodTotal,foodConsumed:t.foodConsumed,additionalCount:t.additionalCount}},

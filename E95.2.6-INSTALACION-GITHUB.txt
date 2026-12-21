@@ -1,0 +1,40 @@
+AGENDAFICH E95.2.6 — INSTALACIÓN EN GITHUB
+Base requerida: E95.2.5.
+
+ARCHIVOS QUE DEBEN REEMPLAZARSE
+Descomprimí AgendaFICH_Parche_GitHub_E95_2_6.zip y reemplazá estos cuatro
+archivos en sus rutas exactas:
+
+1. index.html
+2. js/54-nutrition-consumption.js
+3. js/55-nutrition-live-summary.js
+4. sw.js
+
+IMPORTANTE
+- Reemplazá index.html en la raíz del proyecto. Este cambio actualiza únicamente
+  las URLs versionadas de los dos módulos de Alimentación modificados.
+- No hace falta reemplazar ningún otro archivo.
+- No ejecutes SQL ni migraciones: esta corrección no cambia el esquema ni los
+  datos históricos de Supabase.
+- No reemplaces carpetas completas ni archivos de Entrenamiento.
+
+DESPUÉS DE PUBLICAR
+1. Esperá a que GitHub Pages publique los cuatro archivos.
+2. Abrí AgendaFICH y hacé Ctrl + Shift + R.
+3. Si el navegador conserva una pestaña anterior, cerrala y abrí nuevamente la
+   aplicación para activar la nueva versión del Service Worker.
+
+PRUEBAS MANUALES RECOMENDADAS
+1. En un día, por ejemplo un lunes, marcá un alimento como consumido y comprobá
+   que sus macros se sumen.
+2. Siete días después, volvé al lunes: antes de consumir cualquier alimento,
+   calorías, proteínas, carbohidratos y grasas consumidas deben comenzar en 0.
+3. Marcá ese mismo alimento como consumido el segundo lunes: deben sumarse solo
+   los macros del segundo lunes.
+4. Revisá el historial del primer lunes: debe conservar sus registros.
+5. Probá el cambio de un día al siguiente y volver a la pestaña después de tener
+   el navegador suspendido.
+
+Si la cuenta sigue mostrando macros anteriores después de publicar, compartí
+una captura de la pantalla y la fecha visible. No borres el historial ni ejecutes
+SQL de limpieza: la corrección debe mantenerlo intacto.

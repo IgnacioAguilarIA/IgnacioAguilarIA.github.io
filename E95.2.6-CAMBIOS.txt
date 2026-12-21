@@ -1,0 +1,47 @@
+AGENDAFICH E95.2.6 — AISLAMIENTO DE MACROS POR FECHA CALENDARIO
+Base directa: AgendaFICH E95.2.5.
+
+PROBLEMA ABORDADO
+La planificación semanal reutiliza las mismas comidas e identificadores en cada
+lunes/martes/etc. El resumen mantenía una caché de consumo indexada únicamente
+por ID de comida. Además, la invalidación de fecha dependía principalmente del
+intervalo y de la reactivación de la pestaña. Una caché o un evento tardío podía
+reaplicar el estado consumido de una fecha anterior al mismo día semanal de la
+semana siguiente.
+
+CORRECCIONES
+1. js/55-nutrition-live-summary.js
+   - La clave de caché ahora incluye fecha calendario + ID de comida.
+   - Antes de calcular los macros, comprueba el cambio real de fecha y ejecuta
+     el rollover para invalidar la caché vencida.
+   - Los totales consumidos solo se calculan cuando la caché corresponde a la
+     fecha local actual.
+   - Los eventos de consumo entrantes se normalizan: un consumed=true con
+     consumed_at de otro día se convierte en pendiente y se limpian cantidades,
+     sustituciones e instantáneas asociadas.
+   - Las consultas que cruzan medianoche no publican resultados del día anterior.
+   - focus y pageshow también activan la comprobación de fecha.
+
+2. js/54-nutrition-consumption.js
+   - Al recuperar foco, volver a mostrar la pestaña o volver de pageshow, compara
+     la fecha local, invalida caché y fuerza la decoración/lectura de alimentos.
+   - Se mantiene el reintento de cola pendiente y de restablecimientos vencidos.
+   - Se conserva la actualización al recuperar conexión.
+
+3. index.html y sw.js
+   - Se cambian únicamente las URLs versionadas de los dos módulos afectados.
+   - Se renueva la versión de la caché del Service Worker para evitar servir los
+     módulos anteriores después de publicar.
+
+DATOS Y COMPATIBILIDAD
+- No hay migración SQL.
+- No se borra ni reescribe nutrition_consumption_history.
+- Los consumos históricos permanecen asociados a su consumed_date original.
+- Un consumo nuevo del mismo alimento en el lunes siguiente crea/usa el registro
+  correspondiente a la fecha nueva; solo esa fecha aporta a los macros actuales.
+- Los consumos de hoy y las cantidades reales siguen contabilizándose.
+- Entrenamiento, rutinas, registros RIR, temporizadores, Agenda y Calendario no
+  fueron modificados.
+
+VALIDACIÓN
+Ver E95.2.6-VALIDACION.txt para resultados completos y pruebas de regresión.

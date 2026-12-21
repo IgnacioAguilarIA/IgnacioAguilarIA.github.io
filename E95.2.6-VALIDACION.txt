@@ -1,0 +1,45 @@
+AGENDAFICH E95.2.6 — INFORME DE VALIDACIÓN
+Base: E95.2.5.
+
+PRUEBAS NUEVAS DE AISLAMIENTO SEMANAL POR FECHA
+5/5 aprobadas:
+- El cache del primer lunes no se reutiliza en el lunes siguiente (siete días).
+- Un consumed_at del lunes anterior no suma aunque Supabase aún devuelva
+  consumed=true.
+- Si el alimento se consume el segundo lunes, solo se contabiliza el historial
+  con consumed_date del segundo lunes.
+- Un evento tardío del primer lunes no puede reactivar macros del segundo lunes.
+- Los módulos comprueban el cambio de fecha al volver a la pestaña/recuperar foco
+  y el HTML referencia las versiones nuevas de los scripts.
+
+BATERÍA COMPLETA
+Comando: node --test tests/*.test.cjs
+- E95.2.6: 584 pruebas ejecutadas; 581 aprobadas y 3 fallidas.
+- Base original E95.2.5: 579 pruebas ejecutadas; 576 aprobadas y 3 fallidas.
+- Las tres pruebas fallidas son idénticas en ambas versiones y ya estaban
+  fallando en E95.2.5:
+  1. E93 actualizar grupo conserva IDs existentes y elimina alimentos quitados.
+  2. E93 permite eliminar una comida adicional completa sin afectar comidas
+     planificadas.
+  3. La eliminación falla de forma segura si Supabase no reconoce la RPC de
+     reversión.
+- No apareció ninguna falla nueva respecto de la base.
+
+SINTAXIS Y VALIDACIONES ESTÁTICAS
+- 107/107 archivos JavaScript pasan node --check.
+- sw.js pasa node --check.
+- 15/15 controles SQL estáticos aprobados.
+- 5/5 pruebas nuevas de E95.2.6 aprobadas.
+
+PROTECCIÓN E INTEGRIDAD
+- 304/304 archivos protegidos que no forman parte del cambio verifican sus hashes.
+- Diferencias contra E95.2.5 limitadas a index.html, js/54, js/55, sw.js, tres
+  expectativas de versión en pruebas existentes y una prueba nueva.
+- No se modificaron archivos de Entrenamiento, Agenda, Calendario, autenticación,
+  navegación ni tablas SQL.
+
+LIMITACIONES
+- Las pruebas automatizadas son simulaciones locales y no sustituyen una prueba
+  manual en la aplicación publicada con la cuenta real.
+- No se realizaron consultas ni escrituras contra Supabase de producción.
+- No se modifica ni elimina nutrition_consumption_history.

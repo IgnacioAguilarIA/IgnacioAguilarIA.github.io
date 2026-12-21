@@ -1,0 +1,17 @@
+AGENDAFICH E95.2.6
+
+Corrección del aislamiento de macros por fecha calendario en Alimentación.
+Base directa: E95.2.5.
+
+La caché del resumen ya no se comparte entre semanas solo porque una comida
+reutiliza el mismo ID y cae en el mismo día de la semana. Cada entrada queda
+vinculada a una fecha calendario. El resumen invalida el estado viejo antes de
+calcular, y eventos tardíos no pueden reactivar consumos cuya marca temporal
+pertenece a otro día.
+
+No requiere SQL ni cambios en Supabase. No elimina ni modifica el historial
+nutricional. No modifica Entrenamiento, Agenda, Calendario, autenticación ni
+navegación.
+
+Instalación: consultar E95.2.6-INSTALACION-GITHUB.txt.
+Validación: consultar E95.2.6-VALIDACION.txt.
